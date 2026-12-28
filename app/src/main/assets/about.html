@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>离线说明页</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f2f3f7;
+    --card: #ffffff;
+    --text: #121418;
+    --muted: #6b7280;
+    --accent: #5b5fe6;
+    --accent-text: #ffffff;
+    --ok: #1f9d55;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d0f14;
+      --card: #171a21;
+      --text: #f2f3f7;
+      --muted: #9aa1ae;
+      --accent: #9ba0ff;
+      --accent-text: #13164a;
+      --ok: #58d68d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 16px 32px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
+  .card {
+    background: var(--card);
+    border-radius: 18px;
+    padding: 18px;
+    margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p { font-size: 14px; margin: 0 0 10px; }
+  button {
+    appearance: none;
+    border: none;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 20px;
+    cursor: pointer;
+  }
+  button:active { opacity: 0.85; }
+  .result {
+    margin: 10px 0 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(127, 127, 127, 0.12);
+    color: var(--muted);
+    font-size: 13px;
+    word-break: break-all;
+  }
+  .result.ok { color: var(--ok); font-weight: 600; }
+  .link { color: var(--accent); font-weight: 600; text-decoration: none; }
+  .link:active { opacity: 0.75; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>离线说明页</h1>
+  <p class="lead">这是浏览器内置的本地页面（file:///android_asset/about.html），不依赖网络也能加载。</p>
+
+  <section class="card">
+    <h2>JavaScript 测试</h2>
+    <p>点击按钮，由页面脚本写入下方结果：</p>
+    <button id="run" type="button">运行 JavaScript</button>
+    <p id="result" class="result">尚未运行</p>
+  </section>
+
+  <section class="card">
+    <h2>前进 / 后退测试</h2>
+    <p>点击下面的链接打开同页面的带参数版本，再用底部「后退」「前进」验证历史栈：</p>
+    <a id="next" class="link" href="about.html?from=link">打开带参数页面（?from=link）</a>
+    <p id="query" class="result">当前查询参数：无</p>
+  </section>
+
+  <footer>ZenKit 浏览器 · 本地资源，不发送任何数据</footer>
+</main>
+<script>
+  (function () {
+    var button = document.getElementById('run');
+    var result = document.getElementById('result');
+    button.addEventListener('click', function () {
+      var now = new Date();
+      var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+      result.textContent = 'JavaScript 运行成功 · ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+      result.className = 'result ok';
+    });
+    var query = window.location.search;
+    var queryBox = document.getElementById('query');
+    queryBox.textContent = '当前查询参数：' + (query ? query : '无');
+    if (query) {
+      queryBox.className = 'result ok';
+    }
+  })();
+</script>
+</body>
+</html>

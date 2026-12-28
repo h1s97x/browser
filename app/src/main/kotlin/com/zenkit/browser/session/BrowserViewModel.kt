@@ -1,7 +1,10 @@
 package com.zenkit.browser.session
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.browser.data.BrowserStore
 import com.zenkit.browser.data.BrowserStoreState
 import com.zenkit.browser.data.Downloader
@@ -486,5 +489,14 @@ class BrowserViewModel(
 
     companion object {
         const val MAX_TABS = 20
+
+        /** 供 MainActivity 通过 viewModels 委托创建实例（与其它 ZenKit 应用一致的写法）。 */
+        fun factory(
+            store: BrowserStore,
+            webController: BrowserWebController,
+            downloader: Downloader,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { BrowserViewModel(store, webController, downloader) }
+        }
     }
 }

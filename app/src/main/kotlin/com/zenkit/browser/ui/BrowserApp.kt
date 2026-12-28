@@ -1,0 +1,200 @@
+package com.zenkit.browser.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zenkit.browser.BuildConfig
+import com.zenkit.browser.domain.ThemeMode
+import com.zenkit.browser.session.BrowserViewModel
+import com.zenkit.browser.ui.screen.BookmarksScreen
+import com.zenkit.browser.ui.screen.DownloadsScreen
+import com.zenkit.browser.ui.screen.HistoryScreen
+import com.zenkit.browser.ui.screen.MainBrowserScreen
+import com.zenkit.browser.ui.screen.SettingsScreen
+import com.zenkit.browser.ui.theme.BrowserPillShape
+import com.zenkit.browser.ui.theme.BrowserTheme
+import com.zenkit.browser.web.BrowserWebController
+import kotlinx.coroutines.launch
+
+/** 应用内页面路由：主浏览器界面 + 四个管理 / 设置子页。 */
+enum class BrowserRoute { MAIN, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS }
+
+/**
+ * 浏览器根界面：主题解析、页面切换动效、全局 Snackbar 提示与系统返回键处理。
+ */
+@Composable
+fun BrowserApp(
+    viewModel: BrowserViewModel,
+    webController: BrowserWebController,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var route by rememberSaveable { mutableStateOf(BrowserRoute.MAIN) }
+
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (state.settings.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    // 状态栏 / 导航栏图标随深浅主题切换。
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+            }
+        }
+    }
+
+    // 系统返回键：子页 → 主界面；网页可后退 → 后退；否则回到主页。
+    val currentTab = state.currentTab
+    BackHandler(
+        enabled = route != BrowserRoute.MAIN ||
+            (currentTab != null && (currentTab.canGoBack || !currentTab.isHome)),
+    ) {
+        when {
+            route != BrowserRoute.MAIN -> route = BrowserRoute.MAIN
+            currentTab?.canGoBack == true -> viewModel.goBack()
+            else -> viewModel.goHome()
+        }
+    }
+
+    BrowserTheme(darkTheme = darkTheme) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = route,
+                transitionSpec = {
+                    if (targetState != BrowserRoute.MAIN) {
+                        (slideInHorizontally { it / 6 } + fadeIn()) togetherWith fadeOut()
+                    } else {
+                        fadeIn() togetherWith (slideOutHorizontally { it / 6 } + fadeOut())
+                    }
+                },
+                label = "browserRoute",
+            ) { target ->
+                when (target) {
+                    BrowserRoute.MAIN -> MainBrowserScreen(
+                        state = state,
+                        viewModel = viewModel,
+                        webController = webController,
+                        onOpenBookmarks = { route = BrowserRoute.BOOKMARKS },
+                        onOpenHistory = { route = BrowserRoute.HISTORY },
+                        onOpenDownloads = { route = BrowserRoute.DOWNLOADS },
+                        onOpenSettings = { route = BrowserRoute.SETTINGS },
+                    )
+
+                    BrowserRoute.BOOKMARKS -> BookmarksScreen(
+                        bookmarks = state.bookmarks,
+                        onOpen = { url ->
+                            route = BrowserRoute.MAIN
+                            viewModel.navigateCurrentTab(url)
+                        },
+                        onRemove = { id -> viewModel.removeBookmark(id) },
+                        onBack = { route = BrowserRoute.MAIN },
+                    )
+
+                    BrowserRoute.HISTORY -> HistoryScreen(
+                        history = state.history,
+                        onOpen = { url ->
+                            route = BrowserRoute.MAIN
+                            viewModel.navigateCurrentTab(url)
+                        },
+                        onRemove = { id -> viewModel.removeHistory(id) },
+                        onClear = { viewModel.clearHistory() },
+                        onBack = { route = BrowserRoute.MAIN },
+                    )
+
+                    BrowserRoute.DOWNLOADS -> DownloadsScreen(
+                        downloads = state.downloads,
+                        onRefresh = { viewModel.refreshDownloads() },
+                        onOpen = { id -> viewModel.openDownload(id) },
+                        onRemove = { id -> viewModel.removeDownload(id) },
+                        onBack = { route = BrowserRoute.MAIN },
+                    )
+
+                    BrowserRoute.SETTINGS -> SettingsScreen(
+                        settings = state.settings,
+                        incognito = state.incognito,
+                        versionName = BuildConfig.VERSION_NAME,
+                        onBack = { route = BrowserRoute.MAIN },
+                        onSetHomepage = { value -> viewModel.setHomepage(value) },
+                        onSetSearchEngine = { engine -> viewModel.setSearchEngine(engine) },
+                        onSetFontSize = { size -> viewModel.setFontSize(size) },
+                        onSetThemeMode = { mode -> viewModel.setThemeMode(mode) },
+                        onSetIncognito = { enabled -> viewModel.setIncognito(enabled) },
+                    )
+                }
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        bottom = if (route == BrowserRoute.MAIN) 82.dp else 12.dp,
+                    ),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = BrowserPillShape,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                )
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
