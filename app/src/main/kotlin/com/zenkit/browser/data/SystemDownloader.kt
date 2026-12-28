@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.DownloadStatus
@@ -116,20 +117,27 @@ class SystemDownloader(context: Context) : Downloader {
         } catch (_: Exception) {
             return false
         }
-        val uriString: String
         val mime: String?
         val status: Int
         cursor.use { c ->
             if (!c.moveToFirst()) return false
-            uriString = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)) ?: return false
             val mimeIndex = c.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE)
-            mime = if (mimeIndex >= 0) c.getString(mimeIndex) else null
+            val rawMime = if (mimeIndex >= 0) c.getString(mimeIndex) else null
+            val title = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+            mime = rawMime ?: MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(title.substringAfterLast('.', "").lowercase())
             status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
         }
         if (status != DownloadStatus.SUCCESSFUL.systemValue) return false
+        // Android 7+ 禁止向其他应用暴露 file:// URI；改用系统下载提供者的 content:// URI 并授予临时读权限
+        val uri = try {
+            manager.getUriForDownloadedFile(id)
+        } catch (_: Exception) {
+            null
+        } ?: return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(uriString), mime ?: "*/*")
+                setDataAndType(uri, mime ?: "*/*")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             appContext.startActivity(intent)
