@@ -18,6 +18,7 @@ ZenKit 套件中的原生 Android 轻量浏览器（MVP），包名 `com.zenkit.
 - **主题与动效**：浅色 / 深色两套调色板；页面切换淡入淡出 + 轻微位移；按压反馈、分段控件选中动画、无痕横幅展开 / 收起动画、标签页底部弹层；系统状态栏与导航栏图标随主题切换深浅。
 - **错误兜底**：网页加载失败时显示中文错误页，可重试或返回主页。
 - **完全本地**：书签、历史、快捷入口、设置保存在本机 DataStore，无账号、无云同步、无统计、无广告。
+- **应用图标**：已接入 ZenKit v2 图标包 `browser`（晴空蓝 #2F7BD6，地球外环 + 经线椭圆 + 赤道线）：432×432 自适应前景 / 背景 PNG（`mipmap-xxxhdpi`）+ 五档密度传统 `ic_launcher.png` / `ic_launcher_round.png` 兜底 + `mipmap-anydpi-v26` 自适应配置，Manifest 使用 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round`；图标包未提供 monochrome 单色层，未接入 API 33+ 主题图标。
 
 ## 权限说明
 
@@ -74,6 +75,10 @@ app/src/main/kotlin/com/zenkit/browser/
     ├── components/            # 手绘 Canvas 图标与通用组件
     └── screen/                # 主界面、主页、书签、历史、下载、设置
 app/src/main/assets/about.html # 内置离线说明页
+app/src/main/res/
+├── mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/  # 五档密度传统 ic_launcher.png / ic_launcher_round.png 兜底
+├── mipmap-xxxhdpi/              # 432×432 自适应前景 / 背景 PNG（ic_launcher_foreground.png / ic_launcher_background.png）
+└── mipmap-anydpi-v26/           # Adaptive Icon 配置（ic_launcher.xml / ic_launcher_round.xml）
 app/src/test/...               # 61 个 JVM 单元测试
 ```
 
@@ -92,7 +97,12 @@ GRADLE_USER_HOME=F:/gradle ./gradlew :app:testDebugUnitTest :app:assembleDebug \
 
 ## 图标说明
 
-ZenKit 图标包中没有 browser / 浏览器资产，因此使用自绘占位自适应图标：`res/drawable/ic_launcher_background.xml`（靛蓝色底）+ `res/drawable/ic_launcher_foreground.xml`（白色地球 + 靛蓝经线），由 `res/mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 引用；界面内图标同样为 Canvas 自绘（`ui/components/BrowserIcons.kt`）。
+启动图标接入 ZenKit v2 图标包 `browser` 正式资产（晴空蓝 #2F7BD6，地球外环 + 经线椭圆 + 赤道线），资产来源 `F:/code/h1s97x/zenkit-app-icons-v2/png/browser{,-foreground,-background}.png`：
+
+- 自适应层：`res/mipmap-xxxhdpi/ic_launcher_foreground.png` 与 `ic_launcher_background.png`（432×432，逐字节复制自图标包）。
+- 传统兜底：五档密度 `ic_launcher.png` / `ic_launcher_round.png`（mdpi 48、hdpi 72、xhdpi 96、xxhdpi 144、xxxhdpi 192，由 1024 主图标 LANCZOS 缩放）。
+- 自适应配置：`res/mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 引用 `@mipmap/ic_launcher_background` / `@mipmap/ic_launcher_foreground`；Manifest 指向 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round`。
+- 图标包未提供 monochrome 单色层，未接入 API 33+ 主题图标；界面内图标仍为 Canvas 自绘（`ui/components/BrowserIcons.kt`）。
 
 ## 已知限制（MVP）
 

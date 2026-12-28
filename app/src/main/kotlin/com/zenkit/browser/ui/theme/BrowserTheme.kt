@@ -127,7 +127,7 @@ private val BrowserShapes = Shapes(
     extraLarge = BrowserLargeShape,
 )
 
-/** 应用主题：靛蓝主色（与占位图标同色）+ 柔和灰蓝底色 + 大圆角卡片，深色模式同源切换。 */
+/** 应用主题：靛蓝主色 + 柔和灰蓝底色 + 大圆角卡片，深色模式同源切换。 */
 @Composable
 fun BrowserTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

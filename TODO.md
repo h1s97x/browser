@@ -6,7 +6,7 @@
 - [x] DataStore 本地存储与系统 DownloadManager 下载
 - [x] WebView 控制器（多标签页、错误页、无痕不写历史）
 - [x] 界面：主界面 / 主页 / 标签页 / 书签 / 历史 / 下载 / 设置 / 主题与动效
-- [x] 自绘占位图标（图标包无 browser 资产）
+- [x] 应用图标接入 ZenKit v2 图标包 `browser` 正式图标（晴空蓝 #2F7BD6，地球外环 + 经线椭圆 + 赤道线）：432×432 自适应前景 / 背景 PNG（`mipmap-xxxhdpi`）+ 五档密度 `ic_launcher.png` / `ic_launcher_round.png` 兜底 + `mipmap-anydpi-v26` 自适应配置，移除原有占位矢量 drawable。图标包未提供 monochrome 单色层，未接入 API 33+ 主题图标。
 - [x] 构建与单测（61 个 JVM 单元测试通过，debug APK 产出）
 - [x] 模拟器实测（API 36，1080×2400，系统深色模式；逐项记录见下方「模拟器实测记录」）
 

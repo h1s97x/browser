@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 变更
+
+- 启动图标接入 ZenKit v2 图标包 `browser` 正式资产（晴空蓝 #2F7BD6，地球外环 + 经线椭圆 + 赤道线）：432×432 自适应前景 / 背景 PNG（`mipmap-xxxhdpi`）、五档密度 `ic_launcher.png` / `ic_launcher_round.png` 兜底与 `mipmap-anydpi-v26` 自适应配置，移除原有占位矢量 drawable；图标包未提供 monochrome 单色层，未接入 API 33+ 主题图标。
+
 ### 修复
 
 - 允许加载 `http://` 明文网页（清单显式声明 `usesCleartextTraffic`）。
