@@ -1,4 +1,129 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">浏览器</string>
+
+    <!-- 通用操作 -->
+    <string name="action_back">返回</string>
+    <string name="action_add">添加</string>
+    <string name="action_delete">删除</string>
+    <string name="action_edit">编辑</string>
+    <string name="action_save">保存</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_refresh">刷新</string>
+    <string name="action_clear">清空</string>
+    <string name="list_count">%1$d 项</string>
+    <string name="search_no_result_title">没有找到结果</string>
+    <string name="search_no_result_desc">换个关键词试试吧</string>
+
+    <!-- 地址栏与主界面 -->
+    <string name="address_placeholder">搜索或输入网址</string>
+    <string name="menu_desc">菜单</string>
+    <string name="incognito_banner">无痕模式 · 不记录浏览历史</string>
+    <string name="menu_bookmarks">书签</string>
+    <string name="menu_history">历史记录</string>
+    <string name="menu_downloads">下载</string>
+    <string name="menu_settings">设置</string>
+    <string name="menu_incognito_on">开启无痕模式</string>
+    <string name="menu_incognito_off">关闭无痕模式</string>
+    <string name="nav_back">后退</string>
+    <string name="nav_forward">前进</string>
+    <string name="nav_home">主页</string>
+    <string name="bookmark_add">添加书签</string>
+    <string name="bookmark_remove">取消书签</string>
+    <string name="tabs_with_count">标签 %1$d</string>
+    <string name="tabs_title">标签页（%1$d）</string>
+    <string name="tabs_new">新建标签页</string>
+    <string name="tabs_close_desc">关闭标签页</string>
+    <string name="clear_address_desc">清空地址栏</string>
+    <string name="address_stop_desc">停止加载</string>
+
+    <!-- 主页 -->
+    <string name="home_title">常用站点</string>
+    <string name="home_subtitle">轻点快捷入口即可打开，可随时编辑</string>
+    <string name="home_edit">编辑</string>
+    <string name="home_done">完成</string>
+    <string name="home_add_shortcut">添加快捷方式</string>
+    <string name="home_empty_title">还没有快捷入口</string>
+    <string name="home_empty_desc">添加常用站点，或恢复默认的 8 个入口</string>
+    <string name="home_reset">恢复默认</string>
+    <string name="home_offline_title">离线说明页</string>
+    <string name="home_offline_desc">内置测试页：验证 JavaScript、前进后退与本地资源加载</string>
+    <string name="shortcut_add_title">添加快捷方式</string>
+    <string name="shortcut_edit_title">编辑快捷入口</string>
+    <string name="shortcut_title_label">名称</string>
+    <string name="shortcut_url_label">网址</string>
+    <string name="shortcut_title_hint">例如：哔哩哔哩</string>
+    <string name="shortcut_url_hint">https://example.com</string>
+
+    <!-- 网页错误 -->
+    <string name="error_title">无法打开网页</string>
+    <string name="error_retry">重试</string>
+    <string name="error_go_home">返回主页</string>
+
+    <!-- 书签 -->
+    <string name="bookmarks_title">书签</string>
+    <string name="bookmarks_search_hint">搜索书签</string>
+    <string name="bookmarks_empty_title">还没有书签</string>
+    <string name="bookmarks_empty_desc">打开网页后点底部星标即可收藏</string>
+    <string name="bookmark_delete_desc">删除书签</string>
+
+    <!-- 历史记录 -->
+    <string name="history_title">历史记录</string>
+    <string name="history_search_hint">搜索历史记录</string>
+    <string name="history_clear">清空</string>
+    <string name="history_clear_confirm_title">清空历史记录</string>
+    <string name="history_clear_confirm_text">将删除全部历史记录，此操作无法撤销。</string>
+    <string name="history_empty_title">还没有历史记录</string>
+    <string name="history_empty_desc">浏览过的网页会出现在这里（无痕模式下不会记录）</string>
+    <string name="history_delete_desc">删除该条历史记录</string>
+
+    <!-- 下载 -->
+    <string name="downloads_title">下载</string>
+    <string name="downloads_empty_title">还没有下载任务</string>
+    <string name="downloads_empty_desc">网页中的下载链接会交给系统下载管理器保存</string>
+    <string name="download_open">打开</string>
+    <string name="download_remove">移除</string>
+    <string name="download_status_pending">等待中</string>
+    <string name="download_status_running">下载中</string>
+    <string name="download_status_paused">已暂停</string>
+    <string name="download_status_successful">已完成</string>
+    <string name="download_status_failed">下载失败</string>
+    <string name="download_status_unknown">未知状态</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_browsing">浏览</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_section_privacy">隐私</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_homepage_title">主页</string>
+    <string name="settings_homepage_builtin">内置主页（常用站点）</string>
+    <string name="settings_homepage_change">修改</string>
+    <string name="settings_homepage_dialog_title">设置主页</string>
+    <string name="settings_homepage_dialog_hint">留空表示使用内置主页</string>
+    <string name="settings_homepage_reset">恢复内置主页</string>
+    <string name="settings_search_engine_title">搜索引擎</string>
+    <string name="settings_search_engine_desc">在地址栏输入关键词时使用</string>
+    <string name="settings_font_size_title">网页字号</string>
+    <string name="settings_font_size_desc">调整网页正文的显示大小</string>
+    <string name="settings_font_size_preview">预览文字：浏览网页更舒适</string>
+    <string name="settings_theme_title">深色模式</string>
+    <string name="settings_theme_desc">跟随系统或手动切换浅色 / 深色</string>
+    <string name="settings_incognito_title">无痕模式</string>
+    <string name="settings_incognito_desc">开启后不记录浏览历史</string>
+    <string name="settings_version">版本 %1$s</string>
+    <string name="settings_about_desc">轻量、本地优先的 ZenKit 浏览器：书签、历史与设置仅保存在本机，不登录账号、不上传任何数据。</string>
+
+    <!-- 选项 -->
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="engine_baidu">百度</string>
+    <string name="engine_bing">必应</string>
+    <string name="engine_google">谷歌</string>
+    <string name="engine_sogou">搜狗</string>
+    <string name="font_small">小</string>
+    <string name="font_standard">标准</string>
+    <string name="font_large">大</string>
+    <string name="font_xlarge">特大</string>
 </resources>
