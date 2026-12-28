@@ -43,6 +43,7 @@ import com.zenkit.browser.ui.components.GlobeGlyph
 import com.zenkit.browser.ui.components.PageHeader
 import com.zenkit.browser.ui.components.SectionLabel
 import com.zenkit.browser.ui.components.SegmentedControl
+import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.components.TextInputDialog
 import com.zenkit.browser.ui.labelRes
 import com.zenkit.browser.ui.theme.BrowserDesign
@@ -64,7 +65,7 @@ fun SettingsScreen(
     val palette = BrowserDesign.palette
     var showHomepageDialog by rememberSaveable { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    SubPageContainer {
         PageHeader(
             title = stringResource(R.string.settings_title),
             onBack = onBack,

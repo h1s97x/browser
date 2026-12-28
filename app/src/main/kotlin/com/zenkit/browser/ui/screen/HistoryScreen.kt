@@ -40,6 +40,7 @@ import com.zenkit.browser.ui.components.EmptyState
 import com.zenkit.browser.ui.components.HistoryGlyph
 import com.zenkit.browser.ui.components.PageHeader
 import com.zenkit.browser.ui.components.SearchField
+import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.components.TrashGlyph
 import com.zenkit.browser.ui.theme.BrowserCardShape
 import com.zenkit.browser.ui.theme.BrowserDesign
@@ -66,7 +67,7 @@ fun HistoryScreen(
         filtered.groupBy { HistoryTime.labelFor(it.visitedAt, now) }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    SubPageContainer {
         PageHeader(
             title = stringResource(R.string.history_title),
             subtitle = if (history.isNotEmpty()) stringResource(R.string.list_count, history.size) else null,

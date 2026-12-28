@@ -37,6 +37,7 @@ import com.zenkit.browser.ui.components.CircleIconButton
 import com.zenkit.browser.ui.components.EmptyState
 import com.zenkit.browser.ui.components.PageHeader
 import com.zenkit.browser.ui.components.SearchField
+import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.components.TrashGlyph
 import com.zenkit.browser.ui.theme.BrowserCardShape
 import com.zenkit.browser.ui.theme.BrowserDesign
@@ -53,7 +54,7 @@ fun BookmarksScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(bookmarks, query) { BookmarkOps.search(bookmarks, query) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    SubPageContainer {
         PageHeader(
             title = stringResource(R.string.bookmarks_title),
             subtitle = if (bookmarks.isNotEmpty()) stringResource(R.string.list_count, bookmarks.size) else null,

@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +70,26 @@ fun BrowserCard(
             .background(palette.card)
             .border(1.dp, palette.cardBorder, BrowserCardShape)
             .padding(18.dp),
+        content = content,
+    )
+}
+
+/**
+ * 子页面容器（书签 / 历史 / 下载 / 设置）：铺满主题渐变底色，
+ * 并避让状态栏与底部手势导航条，保证深色模式下不会露出系统浅色窗口底。
+ */
+@Composable
+fun SubPageContainer(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = BrowserDesign.palette
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom)))
+            .statusBarsPadding()
+            .navigationBarsPadding(),
         content = content,
     )
 }

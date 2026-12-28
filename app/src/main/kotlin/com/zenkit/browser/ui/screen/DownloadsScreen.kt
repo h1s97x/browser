@@ -35,6 +35,7 @@ import com.zenkit.browser.ui.components.DownloadGlyph
 import com.zenkit.browser.ui.components.EmptyState
 import com.zenkit.browser.ui.components.PageHeader
 import com.zenkit.browser.ui.components.RefreshGlyph
+import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.formatBytes
 import com.zenkit.browser.ui.labelRes
 import com.zenkit.browser.ui.theme.BrowserCardShape
@@ -52,7 +53,7 @@ fun DownloadsScreen(
 ) {
     LaunchedEffect(Unit) { onRefresh() }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    SubPageContainer {
         PageHeader(
             title = stringResource(R.string.downloads_title),
             subtitle = if (downloads.isNotEmpty()) stringResource(R.string.list_count, downloads.size) else null,
