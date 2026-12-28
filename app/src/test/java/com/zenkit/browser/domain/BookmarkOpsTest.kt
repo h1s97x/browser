@@ -1,0 +1,73 @@
+package com.zenkit.browser.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class BookmarkOpsTest {
+
+    private fun ids(): () -> String {
+        var n = 0
+        return { "id-${++n}" }
+    }
+
+    @Test
+    fun addPrependsNewestFirst() {
+        val gen = ids()
+        var list = BookmarkOps.add(emptyList(), " Example ", "https://example.com", 100L, gen)
+        list = BookmarkOps.add(list, "", "https://kotlin.org", 200L, gen)
+        assertEquals(listOf("id-2", "id-1"), list.map { it.id })
+        assertEquals("https://kotlin.org", list[0].title)
+        assertEquals("Example", list[1].title)
+        assertEquals(100L, list[1].createdAt)
+    }
+
+    @Test
+    fun addSameUrlUpdatesTitleAndMovesToFront() {
+        val gen = ids()
+        var list = BookmarkOps.add(emptyList(), "Old", "https://example.com", 100L, gen)
+        list = BookmarkOps.add(list, "Other", "https://other.com", 200L, gen)
+        list = BookmarkOps.add(list, "New", "https://example.com", 300L, gen)
+        assertEquals(2, list.size)
+        assertEquals("New", list[0].title)
+        assertEquals(100L, list[0].createdAt)
+        assertEquals("Other", list[1].title)
+    }
+
+    @Test
+    fun addIgnoresBlankUrl() {
+        val list = BookmarkOps.add(emptyList(), "x", "   ", 1L, ids())
+        assertTrue(list.isEmpty())
+    }
+
+    @Test
+    fun removeDropsMatchingId() {
+        val gen = ids()
+        val list = BookmarkOps.add(
+            BookmarkOps.add(emptyList(), "A", "https://a.com", 1L, gen),
+            "B", "https://b.com", 2L, gen,
+        )
+        val after = BookmarkOps.remove(list, "id-1")
+        assertEquals(listOf("id-2"), after.map { it.id })
+    }
+
+    @Test
+    fun containsMatchesTrimmedUrl() {
+        val list = listOf(Bookmark("1", "A", "https://a.com", 1L))
+        assertTrue(BookmarkOps.contains(list, " https://a.com "))
+        assertFalse(BookmarkOps.contains(list, "https://a.com/x"))
+    }
+
+    @Test
+    fun searchMatchesTitleOrUrlIgnoringCase() {
+        val list = listOf(
+            Bookmark("1", "Kotlin 文档", "https://kotlinlang.org", 1L),
+            Bookmark("2", "GitHub", "https://github.com", 2L),
+        )
+        assertEquals(listOf("1"), BookmarkOps.search(list, "kotlin").map { it.id })
+        assertEquals(listOf("2"), BookmarkOps.search(list, "GITHUB.COM").map { it.id })
+        assertEquals(2, BookmarkOps.search(list, "  ").size)
+        assertTrue(BookmarkOps.search(list, "zzz").isEmpty())
+    }
+}
