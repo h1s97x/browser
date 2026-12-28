@@ -1,0 +1,622 @@
+package com.zenkit.browser.session
+
+import android.view.ViewGroup
+import com.zenkit.browser.data.BrowserStore
+import com.zenkit.browser.data.BrowserStoreState
+import com.zenkit.browser.data.Downloader
+import com.zenkit.browser.domain.Bookmark
+import com.zenkit.browser.domain.BrowserFontSize
+import com.zenkit.browser.domain.BrowserSettings
+import com.zenkit.browser.domain.DefaultShortcuts
+import com.zenkit.browser.domain.DownloadItem
+import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.SearchEngine
+import com.zenkit.browser.domain.Shortcut
+import com.zenkit.browser.domain.ThemeMode
+import com.zenkit.browser.web.BrowserWebController
+import com.zenkit.browser.web.BrowserWebListener
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BrowserViewModelTest {
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private class Fixture(initial: BrowserStoreState = BrowserStoreState(loaded = true)) {
+        val store = FakeStore(initial)
+        val web = FakeWebController()
+        val downloads = FakeDownloader()
+        private var nextId = 0
+        val vm = BrowserViewModel(
+            store = store,
+            webController = web,
+            downloader = downloads,
+            idGen = { "id-${++nextId}" },
+            clock = { 1000L },
+        )
+
+        val tabId: String get() = vm.uiState.value.currentTabId
+    }
+
+    @Test
+    fun initialStateHasOneHomeTabAndAppliesFontZoom() {
+        val f = Fixture()
+        val state = f.vm.uiState.value
+        assertEquals(1, state.tabs.size)
+        assertEquals("id-1", state.currentTabId)
+        assertTrue(state.tabs[0].isHome)
+        assertEquals("主页", state.tabs[0].displayTitle)
+        assertTrue(state.loaded)
+        assertEquals(listOf(100), f.web.zoomChanges)
+        assertFalse(state.isCurrentBookmarked)
+    }
+
+    @Test
+    fun addressSubmitNavigatesAndRecordsHistoryOnFinish() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("example.com")
+        assertEquals(listOf(tabId to "http://example.com"), f.web.loadedUrls)
+        assertTrue(f.vm.uiState.value.currentTab!!.isLoading)
+
+        val listener = f.web.listener!!
+        listener.onPageStarted(tabId, "http://example.com")
+        listener.onReceivedTitle(tabId, "Example Domain")
+        listener.onProgressChanged(tabId, 60)
+        assertEquals(60, f.vm.uiState.value.currentTab!!.progress)
+
+        listener.onPageFinished(tabId, "http://example.com", true, false)
+        val tab = f.vm.uiState.value.currentTab!!
+        assertEquals("http://example.com", tab.url)
+        assertEquals("Example Domain", tab.title)
+        assertFalse(tab.isLoading)
+        assertEquals(100, tab.progress)
+        assertTrue(tab.canGoBack)
+        assertFalse(tab.canGoForward)
+        assertNull(tab.error)
+
+        val history = f.vm.uiState.value.history
+        assertEquals(1, history.size)
+        assertEquals("http://example.com", history[0].url)
+        assertEquals("Example Domain", history[0].title)
+        assertEquals(1000L, history[0].visitedAt)
+        assertEquals("id-2", history[0].id)
+    }
+
+    @Test
+    fun addressSubmitWithWordsSearchesUsingSelectedEngine() {
+        val f = Fixture(
+            BrowserStoreState(loaded = true, settings = BrowserSettings(searchEngine = SearchEngine.BING)),
+        )
+        f.vm.onAddressSubmit("kotlin 教程")
+        assertEquals(
+            listOf(f.tabId to "https://cn.bing.com/search?q=kotlin+%E6%95%99%E7%A8%8B"),
+            f.web.loadedUrls,
+        )
+        f.vm.onAddressSubmit("   ")
+        assertEquals(1, f.web.loadedUrls.size)
+    }
+
+    @Test
+    fun nonWebUrlsAreNotRecorded() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("file:///android_asset/about.html")
+        f.web.listener!!.onPageFinished(tabId, "file:///android_asset/about.html", false, false)
+        assertTrue(f.vm.uiState.value.history.isEmpty())
+        assertEquals("file:///android_asset/about.html", f.vm.uiState.value.currentTab!!.url)
+        assertFalse(f.vm.uiState.value.currentTab!!.isHome)
+    }
+
+    @Test
+    fun incognitoSkipsHistoryWrites() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.toggleIncognito()
+        assertTrue(f.vm.uiState.value.incognito)
+        assertEquals("已开启无痕模式：浏览不会写入历史记录", f.vm.messages.first())
+
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onPageFinished(tabId, "https://a.com", false, false)
+        assertTrue(f.vm.uiState.value.history.isEmpty())
+
+        f.vm.toggleIncognito()
+        assertEquals("已关闭无痕模式", f.vm.messages.first())
+        f.vm.onAddressSubmit("https://b.com")
+        f.web.listener!!.onPageFinished(tabId, "https://b.com", false, false)
+        assertEquals(listOf("https://b.com"), f.vm.uiState.value.history.map { it.url })
+    }
+
+    @Test
+    fun mainFrameErrorPersistsThroughFinishedAndReloadRetries() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.web.canGoBackValue = true
+        f.vm.onAddressSubmit("https://down.example.com")
+        val listener = f.web.listener!!
+        listener.onPageStarted(tabId, "https://down.example.com")
+        listener.onMainFrameError(tabId, "https://down.example.com", "无法连接到服务器")
+
+        val errorTab = f.vm.uiState.value.currentTab!!
+        assertEquals("无法连接到服务器", errorTab.error?.description)
+        assertEquals("https://down.example.com", errorTab.error?.url)
+        assertFalse(errorTab.isLoading)
+        assertTrue(errorTab.canGoBack)
+        assertEquals("无法打开网页", errorTab.displayTitle)
+
+        listener.onPageFinished(tabId, "https://down.example.com", false, false)
+        assertNotNull(f.vm.uiState.value.currentTab!!.error)
+        assertTrue(f.vm.uiState.value.history.isEmpty())
+
+        f.vm.reload()
+        val retryTab = f.vm.uiState.value.currentTab!!
+        assertNull(retryTab.error)
+        assertTrue(retryTab.isLoading)
+        assertEquals(
+            listOf(tabId to "https://down.example.com", tabId to "https://down.example.com"),
+            f.web.loadedUrls,
+        )
+
+        listener.onPageFinished(tabId, "https://down.example.com", false, false)
+        assertEquals(1, f.vm.uiState.value.history.size)
+    }
+
+    @Test
+    fun goHomeDestroysWebViewAndResetsTab() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onPageFinished(tabId, "https://a.com", true, false)
+
+        f.vm.goHome()
+        assertTrue(f.web.destroyed.contains(tabId))
+        val tab = f.vm.uiState.value.currentTab!!
+        assertTrue(tab.isHome)
+        assertFalse(tab.isLoading)
+        assertFalse(tab.canGoBack)
+        assertNull(tab.error)
+        // 内置主页不调用 loadUrl
+        assertEquals(1, f.web.loadedUrls.size)
+    }
+
+    @Test
+    fun customHomepageAutoLoadsOnStartupNewTabAndHome() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                settings = BrowserSettings(homepage = "https://home.example.com"),
+            ),
+        )
+        val firstId = f.tabId
+        assertEquals(listOf(firstId to "https://home.example.com"), f.web.loadedUrls)
+        assertFalse(f.vm.uiState.value.currentTab!!.isHome)
+
+        f.vm.newTab()
+        val secondId = f.tabId
+        assertNotEquals(firstId, secondId)
+        assertEquals(
+            listOf(firstId to "https://home.example.com", secondId to "https://home.example.com"),
+            f.web.loadedUrls,
+        )
+
+        f.vm.goHome()
+        assertTrue(f.web.destroyed.contains(secondId))
+        assertEquals(3, f.web.loadedUrls.size)
+        assertEquals(secondId to "https://home.example.com", f.web.loadedUrls.last())
+    }
+
+    @Test
+    fun tabsNewSwitchCloseAndLimit() {
+        val f = Fixture()
+        val id1 = f.tabId
+        f.vm.newTab()
+        val id2 = f.tabId
+        f.vm.newTab()
+        val id3 = f.tabId
+        assertEquals(listOf(id1, id2, id3), f.vm.uiState.value.tabs.map { it.id })
+
+        // 关闭当前标签 → 选中左侧相邻标签
+        f.vm.closeTab(id3)
+        assertTrue(f.web.destroyed.contains(id3))
+        assertEquals(id2, f.vm.uiState.value.currentTabId)
+        assertEquals(listOf(id1, id2), f.vm.uiState.value.tabs.map { it.id })
+
+        // 关闭非当前标签 → 当前标签不变
+        f.vm.switchTab(id1)
+        f.vm.closeTab(id2)
+        assertEquals(id1, f.vm.uiState.value.currentTabId)
+        assertEquals(listOf(id1), f.vm.uiState.value.tabs.map { it.id })
+
+        // 关闭最后一个标签 → 自动新建主页标签
+        f.vm.closeTab(id1)
+        val fresh = f.vm.uiState.value.currentTab!!
+        assertNotEquals(id1, fresh.id)
+        assertTrue(fresh.isHome)
+        assertEquals(1, f.vm.uiState.value.tabs.size)
+
+        // 切换不存在的标签无效
+        f.vm.switchTab("missing")
+        assertEquals(fresh.id, f.vm.uiState.value.currentTabId)
+
+        // 上限 20 个标签
+        repeat(BrowserViewModel.MAX_TABS - 1) { f.vm.newTab() }
+        assertEquals(BrowserViewModel.MAX_TABS, f.vm.uiState.value.tabs.size)
+        f.vm.newTab()
+        assertEquals(BrowserViewModel.MAX_TABS, f.vm.uiState.value.tabs.size)
+        assertEquals("最多只能打开 20 个标签页", f.vm.messages.first())
+    }
+
+    @Test
+    fun bookmarksToggleAddsAndRemoves() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.toggleBookmark()
+        assertEquals("当前页面无法加入书签", f.vm.messages.first())
+        assertTrue(f.vm.uiState.value.bookmarks.isEmpty())
+
+        f.vm.onAddressSubmit("https://example.com/a")
+        f.web.listener!!.onReceivedTitle(tabId, "Example")
+        f.vm.toggleBookmark()
+        assertEquals("已添加书签", f.vm.messages.first())
+        val bookmark = f.vm.uiState.value.bookmarks.single()
+        assertEquals("Example", bookmark.title)
+        assertEquals("https://example.com/a", bookmark.url)
+        assertEquals(1000L, bookmark.createdAt)
+        assertTrue(f.vm.uiState.value.isCurrentBookmarked)
+
+        f.vm.toggleBookmark()
+        assertEquals("已删除书签", f.vm.messages.first())
+        assertTrue(f.vm.uiState.value.bookmarks.isEmpty())
+        assertFalse(f.vm.uiState.value.isCurrentBookmarked)
+    }
+
+    @Test
+    fun historyRemoveAndClear() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onPageFinished(tabId, "https://a.com", false, false)
+        f.vm.onAddressSubmit("https://b.com")
+        f.web.listener!!.onPageFinished(tabId, "https://b.com", false, false)
+        val history = f.vm.uiState.value.history
+        assertEquals(listOf("https://b.com", "https://a.com"), history.map { it.url })
+
+        f.vm.removeHistory(history[1].id)
+        assertEquals("已删除该条历史记录", f.vm.messages.first())
+        assertEquals(listOf("https://b.com"), f.vm.uiState.value.history.map { it.url })
+
+        f.vm.clearHistory()
+        assertEquals("已清空历史记录", f.vm.messages.first())
+        assertTrue(f.vm.uiState.value.history.isEmpty())
+    }
+
+    @Test
+    fun settingsUpdateStateStoreAndWebZoom() {
+        val f = Fixture()
+        assertTrue(f.vm.setHomepage(" home.example.com "))
+        assertEquals("http://home.example.com", f.vm.uiState.value.settings.homepage)
+        assertEquals("http://home.example.com", f.store.current.settings.homepage)
+        assertEquals("已保存主页", f.vm.messages.first())
+
+        assertFalse(f.vm.setHomepage("hello world"))
+        assertEquals("http://home.example.com", f.vm.uiState.value.settings.homepage)
+        assertTrue(f.vm.messages.first().startsWith("主页地址无效"))
+
+        assertTrue(f.vm.setHomepage(""))
+        assertEquals("", f.store.current.settings.homepage)
+        assertEquals("已恢复内置主页", f.vm.messages.first())
+
+        f.vm.setSearchEngine(SearchEngine.GOOGLE)
+        assertEquals(SearchEngine.GOOGLE, f.store.current.settings.searchEngine)
+        assertEquals(SearchEngine.GOOGLE, f.vm.uiState.value.settings.searchEngine)
+
+        f.vm.setFontSize(BrowserFontSize.LARGE)
+        assertEquals(115, f.store.current.settings.fontScalePercent)
+        assertEquals(115, f.vm.uiState.value.settings.fontScalePercent)
+        assertEquals(listOf(100, 115), f.web.zoomChanges)
+
+        f.vm.setThemeMode(ThemeMode.DARK)
+        assertEquals(ThemeMode.DARK, f.store.current.settings.themeMode)
+        assertEquals(ThemeMode.DARK, f.vm.uiState.value.settings.themeMode)
+    }
+
+    @Test
+    fun shortcutsCrudAndReset() {
+        val f = Fixture()
+        assertFalse(f.vm.addShortcut("bad", "not a url"))
+        assertTrue(f.vm.messages.first().startsWith("网址无效"))
+        assertEquals(DefaultShortcuts.items.size, f.vm.uiState.value.shortcuts.size)
+
+        assertTrue(f.vm.addShortcut("Example", "example.com/x"))
+        assertEquals("已添加快捷入口", f.vm.messages.first())
+        val added = f.vm.uiState.value.shortcuts.last()
+        assertEquals("Example", added.title)
+        assertEquals("http://example.com/x", added.url)
+
+        assertTrue(f.vm.updateShortcut(added.id, "", "https://new.example.com"))
+        assertEquals("已保存修改", f.vm.messages.first())
+        val updated = f.vm.uiState.value.shortcuts.first { it.id == added.id }
+        assertEquals("https://new.example.com", updated.url)
+        assertEquals("https://new.example.com", updated.title)
+
+        assertFalse(f.vm.updateShortcut(added.id, "x", "file:///a"))
+        assertTrue(f.vm.messages.first().startsWith("网址无效"))
+
+        f.vm.removeShortcut(added.id)
+        assertEquals("已删除快捷入口", f.vm.messages.first())
+        assertFalse(f.vm.uiState.value.shortcuts.any { it.id == added.id })
+
+        f.vm.resetShortcuts()
+        assertEquals("已恢复默认快捷入口", f.vm.messages.first())
+        assertEquals(DefaultShortcuts.items, f.vm.uiState.value.shortcuts)
+    }
+
+    @Test
+    fun shortcutsMaxLimitShowsMessage() {
+        val f = Fixture()
+        repeat(ShortcutLimitExtra) { f.vm.addShortcut("S$it", "https://s$it.example.com") }
+        f.vm.addShortcut("Overflow", "https://overflow.example.com")
+        val lastMessage = drainLastMessage(f)
+        assertEquals("最多只能添加 24 个快捷入口", lastMessage)
+        assertEquals(24, f.vm.uiState.value.shortcuts.size)
+    }
+
+    @Test
+    fun downloadRequestEnqueuesAndRefreshes() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.web.cookie = "sid=abc"
+        f.vm.onDownloadRequested(
+            tabId,
+            "https://example.com/file.zip",
+            "UA/1",
+            "attachment; filename=file.zip",
+            "application/zip",
+        )
+        assertEquals("已添加到下载列表", f.vm.messages.first())
+        val enqueued = f.downloads.enqueued.single()
+        assertEquals("https://example.com/file.zip", enqueued.url)
+        assertEquals("UA/1", enqueued.userAgent)
+        assertEquals("sid=abc", enqueued.cookie)
+        assertEquals("attachment; filename=file.zip", enqueued.contentDisposition)
+        assertEquals("application/zip", enqueued.mimeType)
+        assertEquals(1, f.vm.uiState.value.downloads.size)
+        assertEquals(100L, f.vm.uiState.value.downloads.single().id)
+
+        f.vm.onDownloadRequested(tabId, "blob:https://example.com/123", null, null, null)
+        assertEquals("暂不支持下载此类型链接（仅支持 http/https）", f.vm.messages.first())
+        assertEquals(1, f.downloads.enqueued.size)
+
+        f.downloads.nextId = null
+        f.vm.onDownloadRequested(tabId, "https://example.com/b.bin", null, null, null)
+        assertEquals("下载失败：无法创建下载任务", f.vm.messages.first())
+    }
+
+    @Test
+    fun downloadsRefreshRemoveAndOpen() {
+        val f = Fixture()
+        f.downloads.items += DownloadItem(7L, "a.bin", "https://a.com/a.bin", 8, 10, 10, "content://downloads/7")
+        f.vm.refreshDownloads()
+        assertEquals(listOf(7L), f.vm.uiState.value.downloads.map { it.id })
+
+        f.vm.openDownload(7L)
+        assertEquals(listOf(7L), f.downloads.opened)
+        f.downloads.openResult = false
+        f.vm.openDownload(7L)
+        assertEquals("无法打开该文件（可能尚未下载完成）", f.vm.messages.first())
+
+        f.vm.removeDownload(7L)
+        assertEquals(listOf(7L), f.downloads.removed)
+        assertTrue(f.vm.uiState.value.downloads.isEmpty())
+        assertEquals("已移除下载记录", f.vm.messages.first())
+    }
+
+    @Test
+    fun blockedSchemeShowsTruncatedMessage() {
+        val f = Fixture()
+        val longUrl = "intent://" + "x".repeat(80)
+        f.vm.onBlockedScheme(f.tabId, longUrl)
+        val message = f.vm.messages.first()
+        assertTrue(message.startsWith("不支持打开该类型的链接："))
+        assertTrue(message.endsWith("…"))
+        assertTrue(message.length < longUrl.length)
+    }
+
+    @Test
+    fun navigationControlsDelegateToController() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onPageFinished(tabId, "https://a.com", true, true)
+
+        assertTrue(f.vm.goBack())
+        assertEquals(listOf(tabId), f.web.backCalls)
+        assertTrue(f.vm.goForward())
+        assertEquals(listOf(tabId), f.web.forwardCalls)
+
+        f.vm.reload()
+        assertEquals(listOf(tabId), f.web.reloaded)
+        assertTrue(f.vm.uiState.value.currentTab!!.isLoading)
+
+        f.web.listener!!.onProgressChanged(tabId, 30)
+        assertEquals(30, f.vm.uiState.value.currentTab!!.progress)
+        f.web.listener!!.onProgressChanged(tabId, 999)
+        assertEquals(100, f.vm.uiState.value.currentTab!!.progress)
+
+        f.vm.stopLoading()
+        assertEquals(listOf(tabId), f.web.stopped)
+        assertFalse(f.vm.uiState.value.currentTab!!.isLoading)
+    }
+
+    @Test
+    fun loadUrlFailureKeepsTabHomeAndShowsMessage() {
+        val f = Fixture()
+        f.web.loadUrlResult = false
+        f.vm.onAddressSubmit("https://a.com")
+        assertTrue(f.vm.uiState.value.currentTab!!.isHome)
+        assertFalse(f.vm.uiState.value.currentTab!!.isLoading)
+        assertEquals("无法加载网页：系统 WebView 不可用", f.vm.messages.first())
+    }
+
+    private suspend fun drainLastMessage(f: Fixture): String {
+        var last = ""
+        repeat(ShortcutLimitExtra + 1) { last = f.vm.messages.first() }
+        return last
+    }
+
+    private companion object {
+        // 默认快捷入口 8 个，上限 24 个 → 还能新增 16 个
+        const val ShortcutLimitExtra = 16
+    }
+}
+
+private class FakeStore(initial: BrowserStoreState) : BrowserStore {
+    private val _state = MutableStateFlow(initial)
+    override val state: Flow<BrowserStoreState> = _state
+    val current: BrowserStoreState get() = _state.value
+
+    override suspend fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
+        _state.update { it.copy(settings = transform(it.settings)) }
+    }
+
+    override suspend fun updateShortcuts(transform: (List<Shortcut>) -> List<Shortcut>) {
+        _state.update { it.copy(shortcuts = transform(it.shortcuts)) }
+    }
+
+    override suspend fun updateBookmarks(transform: (List<Bookmark>) -> List<Bookmark>) {
+        _state.update { it.copy(bookmarks = transform(it.bookmarks)) }
+    }
+
+    override suspend fun updateHistory(transform: (List<HistoryEntry>) -> List<HistoryEntry>) {
+        _state.update { it.copy(history = transform(it.history)) }
+    }
+}
+
+private class FakeWebController : BrowserWebController {
+    override var listener: BrowserWebListener? = null
+    val loadedUrls = mutableListOf<Pair<String, String>>()
+    val reloaded = mutableListOf<String>()
+    val stopped = mutableListOf<String>()
+    val destroyed = mutableListOf<String>()
+    val zoomChanges = mutableListOf<Int>()
+    val backCalls = mutableListOf<String>()
+    val forwardCalls = mutableListOf<String>()
+    var loadUrlResult = true
+    var backResult = true
+    var forwardResult = true
+    var canGoBackValue = false
+    var canGoForwardValue = false
+    var cookie: String? = null
+
+    override fun loadUrl(tabId: String, url: String): Boolean {
+        if (!loadUrlResult) return false
+        loadedUrls += tabId to url
+        return true
+    }
+
+    override fun goBack(tabId: String): Boolean {
+        backCalls += tabId
+        return backResult
+    }
+
+    override fun goForward(tabId: String): Boolean {
+        forwardCalls += tabId
+        return forwardResult
+    }
+
+    override fun reload(tabId: String) {
+        reloaded += tabId
+    }
+
+    override fun stopLoading(tabId: String) {
+        stopped += tabId
+    }
+
+    override fun canGoBack(tabId: String): Boolean = canGoBackValue
+
+    override fun canGoForward(tabId: String): Boolean = canGoForwardValue
+
+    override fun cookieFor(url: String): String? = cookie
+
+    override fun setTextZoom(percent: Int) {
+        zoomChanges += percent
+    }
+
+    override fun destroyTab(tabId: String) {
+        destroyed += tabId
+    }
+
+    override fun destroyAll() {
+        destroyed += "ALL"
+    }
+
+    override fun attachTo(tabId: String, container: ViewGroup) = Unit
+
+    override fun detachFrom(container: ViewGroup) = Unit
+}
+
+private class FakeDownloader : Downloader {
+    data class Enqueued(
+        val url: String,
+        val userAgent: String?,
+        val cookie: String?,
+        val contentDisposition: String?,
+        val mimeType: String?,
+    )
+
+    val enqueued = mutableListOf<Enqueued>()
+    var nextId: Long? = 100L
+    val items = mutableListOf<DownloadItem>()
+    val removed = mutableListOf<Long>()
+    val opened = mutableListOf<Long>()
+    var openResult = true
+
+    override fun enqueue(
+        url: String,
+        userAgent: String?,
+        cookie: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+    ): Long? {
+        val id = nextId ?: return null
+        enqueued += Enqueued(url, userAgent, cookie, contentDisposition, mimeType)
+        items += DownloadItem(id, url.substringAfterLast('/'), url, 2, 0, 0, null)
+        nextId = id + 1
+        return id
+    }
+
+    override fun list(): List<DownloadItem> = items.toList()
+
+    override fun remove(id: Long) {
+        removed += id
+        items.removeAll { it.id == id }
+    }
+
+    override fun open(id: Long): Boolean {
+        opened += id
+        return openResult
+    }
+}

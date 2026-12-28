@@ -1,0 +1,490 @@
+package com.zenkit.browser.session
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.zenkit.browser.data.BrowserStore
+import com.zenkit.browser.data.BrowserStoreState
+import com.zenkit.browser.data.Downloader
+import com.zenkit.browser.domain.AddressResolver
+import com.zenkit.browser.domain.BookmarkOps
+import com.zenkit.browser.domain.BrowserFontSize
+import com.zenkit.browser.domain.DownloadUrls
+import com.zenkit.browser.domain.HistoryOps
+import com.zenkit.browser.domain.SearchEngine
+import com.zenkit.browser.domain.ShortcutOps
+import com.zenkit.browser.domain.ThemeMode
+import com.zenkit.browser.web.BrowserWebController
+import com.zenkit.browser.web.BrowserWebListener
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/**
+ * 浏览器会话状态管理：标签页、导航、书签/历史/快捷入口/设置/下载/无痕模式。
+ * 通过 [BrowserWebListener] 接收 WebView 回调，所有操作均委托给可替换的抽象接口。
+ */
+class BrowserViewModel(
+    private val store: BrowserStore,
+    private val webController: BrowserWebController,
+    private val downloader: Downloader,
+    private val idGen: () -> String = { UUID.randomUUID().toString() },
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) : ViewModel(), BrowserWebListener {
+
+    private val firstTab = BrowserTab(id = idGen())
+    private val _uiState = MutableStateFlow(
+        BrowserUiState(tabs = listOf(firstTab), currentTabId = firstTab.id),
+    )
+    val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
+
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    /** 已发生主帧错误的标签：随后到达的 onPageFinished 不能清除错误，也不能写历史。 */
+    private val failedTabs = mutableSetOf<String>()
+    private var appliedTextZoom: Int? = null
+    private var initialHomepageApplied = false
+
+    init {
+        webController.listener = this
+        store.state
+            .onEach { snapshot -> applySnapshot(snapshot) }
+            .launchIn(viewModelScope)
+    }
+
+    private fun applySnapshot(snapshot: BrowserStoreState) {
+        _uiState.update { state ->
+            state.copy(
+                settings = snapshot.settings,
+                shortcuts = snapshot.shortcuts,
+                bookmarks = snapshot.bookmarks,
+                history = snapshot.history,
+                loaded = snapshot.loaded,
+            )
+        }
+        val zoom = snapshot.settings.fontScalePercent
+        if (appliedTextZoom != zoom) {
+            appliedTextZoom = zoom
+            webController.setTextZoom(zoom)
+        }
+        if (snapshot.loaded && !initialHomepageApplied) {
+            initialHomepageApplied = true
+            val state = _uiState.value
+            val tab = state.currentTab
+            if (snapshot.settings.homepage.isNotBlank() && state.tabs.size == 1 &&
+                tab != null && tab.isHome && !tab.isLoading
+            ) {
+                loadInTab(tab.id, snapshot.settings.homepage)
+            }
+        }
+    }
+
+    // ---------- 地址栏与导航 ----------
+
+    fun onAddressSubmit(raw: String) {
+        val url = AddressResolver.resolveUrl(raw, _uiState.value.settings.searchEngine) ?: return
+        navigateCurrentTab(url)
+    }
+
+    fun navigateCurrentTab(url: String) {
+        val tab = _uiState.value.currentTab ?: return
+        loadInTab(tab.id, url)
+    }
+
+    private fun loadInTab(tabId: String, rawUrl: String) {
+        val url = rawUrl.trim()
+        if (url.isEmpty()) return
+        val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        failedTabs.remove(tabId)
+        if (!webController.loadUrl(tabId, url)) {
+            emitMessage("无法加载网页：系统 WebView 不可用")
+            return
+        }
+        updateTab(tabId) {
+            it.copy(
+                url = url,
+                title = if (it.isHome) "" else it.title,
+                isLoading = true,
+                progress = 0,
+                error = null,
+            )
+        }
+    }
+
+    fun goBack(): Boolean {
+        val tab = _uiState.value.currentTab ?: return false
+        return webController.goBack(tab.id)
+    }
+
+    fun goForward(): Boolean {
+        val tab = _uiState.value.currentTab ?: return false
+        return webController.goForward(tab.id)
+    }
+
+    fun reload() {
+        val tab = _uiState.value.currentTab ?: return
+        if (tab.isHome) return
+        val error = tab.error
+        if (error != null && error.url.isNotBlank()) {
+            loadInTab(tab.id, error.url)
+            return
+        }
+        failedTabs.remove(tab.id)
+        updateTab(tab.id) { it.copy(isLoading = true, error = null) }
+        webController.reload(tab.id)
+    }
+
+    fun stopLoading() {
+        val tab = _uiState.value.currentTab ?: return
+        webController.stopLoading(tab.id)
+        updateTab(tab.id) { it.copy(isLoading = false) }
+    }
+
+    fun goHome() {
+        val tab = _uiState.value.currentTab ?: return
+        webController.destroyTab(tab.id)
+        failedTabs.remove(tab.id)
+        updateTab(tab.id) { BrowserTab(id = it.id) }
+        maybeLoadHomepage(tab.id)
+    }
+
+    private fun maybeLoadHomepage(tabId: String) {
+        val homepage = _uiState.value.settings.homepage
+        if (homepage.isNotBlank()) loadInTab(tabId, homepage)
+    }
+
+    // ---------- WebView 回调 ----------
+
+    override fun onPageStarted(tabId: String, url: String) {
+        failedTabs.remove(tabId)
+        val target = if (url == "about:blank") null else url
+        updateTab(tabId) { tab ->
+            tab.copy(
+                url = target ?: tab.url,
+                isLoading = true,
+                error = null,
+            )
+        }
+    }
+
+    override fun onProgressChanged(tabId: String, progress: Int) {
+        updateTab(tabId) { it.copy(progress = progress.coerceIn(0, 100)) }
+    }
+
+    override fun onReceivedTitle(tabId: String, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        updateTab(tabId) { it.copy(title = clean) }
+    }
+
+    override fun onPageFinished(tabId: String, url: String, canGoBack: Boolean, canGoForward: Boolean) {
+        val failed = tabId in failedTabs
+        val target = if (url.isBlank() || url == "about:blank") null else url
+        updateTab(tabId) { tab ->
+            tab.copy(
+                url = if (failed) tab.url else (target ?: tab.url),
+                isLoading = false,
+                progress = 100,
+                canGoBack = canGoBack,
+                canGoForward = canGoForward,
+                error = if (failed) tab.error else null,
+            )
+        }
+        if (failed) return
+        val state = _uiState.value
+        if (state.incognito) return
+        val tab = state.tabs.firstOrNull { it.id == tabId } ?: return
+        val finalUrl = tab.url
+        if (!HistoryOps.isRecordable(finalUrl)) return
+        val now = clock()
+        val title = tab.title
+        viewModelScope.launch {
+            store.updateHistory { list -> HistoryOps.record(list, finalUrl, title, now, idGen) }
+        }
+    }
+
+    override fun onMainFrameError(tabId: String, url: String, description: String) {
+        failedTabs.add(tabId)
+        val current = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        val errorUrl = url.ifBlank { current.url }
+        updateTab(tabId) { tab ->
+            tab.copy(
+                url = errorUrl,
+                title = "",
+                isLoading = false,
+                error = BrowserError(url = errorUrl, description = description),
+                canGoBack = webController.canGoBack(tabId),
+                canGoForward = webController.canGoForward(tabId),
+            )
+        }
+    }
+
+    override fun onDownloadRequested(
+        tabId: String,
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+    ) {
+        if (!DownloadUrls.isSupported(url)) {
+            emitMessage("暂不支持下载此类型链接（仅支持 http/https）")
+            return
+        }
+        val cookie = webController.cookieFor(url)
+        val id = downloader.enqueue(url, userAgent, cookie, contentDisposition, mimeType)
+        if (id == null) {
+            emitMessage("下载失败：无法创建下载任务")
+            return
+        }
+        refreshDownloads()
+        emitMessage("已添加到下载列表")
+    }
+
+    override fun onBlockedScheme(tabId: String, url: String) {
+        val shown = if (url.length > 60) url.take(60) + "…" else url
+        emitMessage("不支持打开该类型的链接：$shown")
+    }
+
+    // ---------- 标签页 ----------
+
+    fun newTab() {
+        val state = _uiState.value
+        if (state.tabs.size >= MAX_TABS) {
+            emitMessage("最多只能打开 $MAX_TABS 个标签页")
+            return
+        }
+        val tab = BrowserTab(id = idGen())
+        _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
+        maybeLoadHomepage(tab.id)
+    }
+
+    fun switchTab(tabId: String) {
+        _uiState.update { state ->
+            if (state.tabs.none { it.id == tabId }) state else state.copy(currentTabId = tabId)
+        }
+    }
+
+    fun closeTab(tabId: String) {
+        val state = _uiState.value
+        val index = state.tabs.indexOfFirst { it.id == tabId }
+        if (index < 0) return
+        webController.destroyTab(tabId)
+        failedTabs.remove(tabId)
+        val remaining = state.tabs.filterNot { it.id == tabId }
+        if (remaining.isEmpty()) {
+            val fresh = BrowserTab(id = idGen())
+            _uiState.update { it.copy(tabs = listOf(fresh), currentTabId = fresh.id) }
+            maybeLoadHomepage(fresh.id)
+            return
+        }
+        val newCurrentId = if (state.currentTabId == tabId) {
+            remaining[(index - 1).coerceAtLeast(0)].id
+        } else {
+            state.currentTabId
+        }
+        _uiState.update { it.copy(tabs = remaining, currentTabId = newCurrentId) }
+    }
+
+    // ---------- 书签 ----------
+
+    fun toggleBookmark() {
+        val tab = _uiState.value.currentTab ?: return
+        if (tab.isHome || tab.url.isBlank()) {
+            emitMessage("当前页面无法加入书签")
+            return
+        }
+        val url = tab.url
+        val existing = _uiState.value.bookmarks.firstOrNull { it.url == url }
+        if (existing != null) {
+            removeBookmark(existing.id)
+            return
+        }
+        val title = tab.title.ifBlank { url }
+        val now = clock()
+        viewModelScope.launch {
+            store.updateBookmarks { list -> BookmarkOps.add(list, title, url, now, idGen) }
+        }
+        emitMessage("已添加书签")
+    }
+
+    fun removeBookmark(id: String) {
+        viewModelScope.launch {
+            store.updateBookmarks { list -> BookmarkOps.remove(list, id) }
+        }
+        emitMessage("已删除书签")
+    }
+
+    // ---------- 历史记录 ----------
+
+    fun removeHistory(id: String) {
+        viewModelScope.launch {
+            store.updateHistory { list -> HistoryOps.remove(list, id) }
+        }
+        emitMessage("已删除该条历史记录")
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            store.updateHistory { HistoryOps.clear() }
+        }
+        emitMessage("已清空历史记录")
+    }
+
+    // ---------- 无痕模式 ----------
+
+    fun toggleIncognito() = setIncognito(!_uiState.value.incognito)
+
+    fun setIncognito(enabled: Boolean) {
+        if (_uiState.value.incognito == enabled) return
+        _uiState.update { it.copy(incognito = enabled) }
+        emitMessage(if (enabled) "已开启无痕模式：浏览不会写入历史记录" else "已关闭无痕模式")
+    }
+
+    // ---------- 设置 ----------
+
+    fun setHomepage(raw: String): Boolean {
+        val input = raw.trim()
+        val normalized = if (input.isEmpty()) "" else AddressResolver.normalizeHomepageUrl(input)
+        if (normalized == null) {
+            emitMessage("主页地址无效，请输入完整网址（如 https://example.com）")
+            return false
+        }
+        _uiState.update { it.copy(settings = it.settings.copy(homepage = normalized)) }
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(homepage = normalized) }
+        }
+        emitMessage(if (normalized.isEmpty()) "已恢复内置主页" else "已保存主页")
+        return true
+    }
+
+    fun setSearchEngine(engine: SearchEngine) {
+        _uiState.update { it.copy(settings = it.settings.copy(searchEngine = engine)) }
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(searchEngine = engine) }
+        }
+    }
+
+    fun setFontSize(size: BrowserFontSize) {
+        _uiState.update { it.copy(settings = it.settings.copy(fontScalePercent = size.percent)) }
+        if (appliedTextZoom != size.percent) {
+            appliedTextZoom = size.percent
+            webController.setTextZoom(size.percent)
+        }
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(fontScalePercent = size.percent) }
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _uiState.update { it.copy(settings = it.settings.copy(themeMode = mode)) }
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(themeMode = mode) }
+        }
+    }
+
+    // ---------- 主页快捷入口 ----------
+
+    fun addShortcut(title: String, rawUrl: String): Boolean {
+        val url = normalizeShortcutUrl(rawUrl) ?: run {
+            emitMessage("网址无效，请输入完整网址（如 https://example.com）")
+            return false
+        }
+        if (!ShortcutOps.canAdd(_uiState.value.shortcuts, url)) {
+            emitMessage("最多只能添加 ${ShortcutOps.MAX_SHORTCUTS} 个快捷入口")
+            return false
+        }
+        viewModelScope.launch {
+            store.updateShortcuts { list -> ShortcutOps.add(list, title, url, idGen) }
+        }
+        emitMessage("已添加快捷入口")
+        return true
+    }
+
+    fun updateShortcut(id: String, title: String, rawUrl: String): Boolean {
+        val url = normalizeShortcutUrl(rawUrl) ?: run {
+            emitMessage("网址无效，请输入完整网址（如 https://example.com）")
+            return false
+        }
+        viewModelScope.launch {
+            store.updateShortcuts { list -> ShortcutOps.update(list, id, title, url) }
+        }
+        emitMessage("已保存修改")
+        return true
+    }
+
+    fun removeShortcut(id: String) {
+        viewModelScope.launch {
+            store.updateShortcuts { list -> ShortcutOps.remove(list, id) }
+        }
+        emitMessage("已删除快捷入口")
+    }
+
+    fun resetShortcuts() {
+        viewModelScope.launch {
+            store.updateShortcuts { ShortcutOps.reset() }
+        }
+        emitMessage("已恢复默认快捷入口")
+    }
+
+    private fun normalizeShortcutUrl(raw: String): String? =
+        AddressResolver.normalizeHomepageUrl(raw)?.takeIf {
+            it.startsWith("http://") || it.startsWith("https://")
+        }
+
+    // ---------- 下载 ----------
+
+    fun refreshDownloads() {
+        val items = try {
+            downloader.list()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        _uiState.update { it.copy(downloads = items) }
+    }
+
+    fun removeDownload(id: Long) {
+        downloader.remove(id)
+        refreshDownloads()
+        emitMessage("已移除下载记录")
+    }
+
+    fun openDownload(id: Long) {
+        if (!downloader.open(id)) {
+            emitMessage("无法打开该文件（可能尚未下载完成）")
+        }
+    }
+
+    // ---------- 生命周期 ----------
+
+    private fun emitMessage(text: String) {
+        messageChannel.trySend(text)
+    }
+
+    private fun updateTab(tabId: String, transform: (BrowserTab) -> BrowserTab) {
+        _uiState.update { state ->
+            if (state.tabs.none { it.id == tabId }) {
+                state
+            } else {
+                state.copy(tabs = state.tabs.map { if (it.id == tabId) transform(it) else it })
+            }
+        }
+    }
+
+    override fun onCleared() {
+        webController.listener = null
+        webController.destroyAll()
+        super.onCleared()
+    }
+
+    companion object {
+        const val MAX_TABS = 20
+    }
+}

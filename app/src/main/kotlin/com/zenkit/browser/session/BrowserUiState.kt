@@ -1,0 +1,28 @@
+package com.zenkit.browser.session
+
+import com.zenkit.browser.domain.Bookmark
+import com.zenkit.browser.domain.BookmarkOps
+import com.zenkit.browser.domain.BrowserSettings
+import com.zenkit.browser.domain.DefaultShortcuts
+import com.zenkit.browser.domain.DownloadItem
+import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.Shortcut
+
+/** 浏览器主界面的完整状态。 */
+data class BrowserUiState(
+    val tabs: List<BrowserTab> = emptyList(),
+    val currentTabId: String = "",
+    val settings: BrowserSettings = BrowserSettings(),
+    val shortcuts: List<Shortcut> = DefaultShortcuts.items,
+    val bookmarks: List<Bookmark> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
+    val incognito: Boolean = false,
+    val downloads: List<DownloadItem> = emptyList(),
+    val loaded: Boolean = false,
+) {
+    val currentTab: BrowserTab?
+        get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()
+
+    val isCurrentBookmarked: Boolean
+        get() = currentTab?.let { !it.isHome && BookmarkOps.contains(bookmarks, it.url) } ?: false
+}
