@@ -2,7 +2,7 @@
 
 ZenKit 套件中的原生 Android 轻量浏览器（MVP），包名 `com.zenkit.browser`，全简体中文界面。
 
-> 当前状态：**v0.1.0（MVP）可构建运行**，61 个 JVM 单元测试全部通过；模拟器实测记录见 [TODO.md](TODO.md)。
+> 当前状态：**v0.1.0（MVP）可构建运行**，61 个 JVM 单元测试全部通过，已在 API 36 模拟器上完成功能实测（记录见 [TODO.md](TODO.md)）。
 
 ## 功能
 
@@ -24,6 +24,7 @@ ZenKit 套件中的原生 Android 轻量浏览器（MVP），包名 `com.zenkit.
 本应用是 ZenKit 套件中**唯一**需要 `INTERNET` 权限的应用，原因：浏览器必须联网加载网页和下载文件。
 
 - `AndroidManifest.xml` 中只声明了 `android.permission.INTERNET` 一项。
+- 清单里显式声明 `android:usesCleartextTraffic="true"`：Android 9+ 默认禁止明文流量，浏览器需要能打开 `http://` 网页。
 - 不申请存储权限：下载完全交给系统 `DownloadManager`，由系统写入公共下载目录并展示通知。
 - 不申请相机、位置、通讯录、通知等任何其他权限；没有账号体系，不上传任何数据。
 - 说明：合并后的 APK 清单里还会看到 `com.zenkit.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，这是 AndroidX Core 自动合入的应用内签名级保护权限（用于约束动态广播接收器），不是用户可授权的运行时权限，也不会弹窗。
@@ -97,9 +98,16 @@ ZenKit 图标包中没有 browser / 浏览器资产，因此使用自绘占位�
 
 - 标签页不跨进程持久化，进程被回收后回到单个主页标签。
 - 无痕模式只控制不写历史，不隔离 Cookie、缓存与 localStorage。
+- 深色模式只改变应用界面，不会强制网页内容变暗（由网页自身主题决定）。
 - `blob:` / `data:` 链接下载不支持（系统 `DownloadManager` 无法直接处理）。
 - 未处理文件选择上传、JavaScript 弹窗（alert / confirm / prompt）、`target=_blank` 新窗口与网页权限请求（默认拒绝）。
-- 下载文件由系统下载管理器保存到公共下载目录，不会在应用内删除文件本体（「移除」只清除应用内下载记录）。
+- 下载由系统 `DownloadManager` 执行：在 Android 16 上它要求当前网络通过系统联通性校验（VALIDATED），未通过校验的网络（例如部分模拟器蜂窝网络）下载会停留在「等待中」。
+- 下载页「打开」通过 `content://` URI 交给系统应用选择器，实际能否预览取决于设备上安装的查看器；「移除」调用 `DownloadManager.remove`，会同时删除系统下载记录与已下载的文件本体。
+
+## 验证情况
+
+- 单元测试：61 个 JVM 单元测试全部通过（`./gradlew :app:testDebugUnitTest`）。
+- 模拟器（API 36，1080×2400）：已实测地址栏 / 搜索、前进后退刷新停止、主页与快捷入口增删改、多标签页、书签、历史（记录 / 搜索 / 单条删除 / 无痕不写入）、下载（入队、进度、打开、移除）、设置（主页、搜索引擎、字号、主题、无痕）、错误页与深 / 浅色界面；本次用本地 HTTP 服务（`http://10.0.2.2:8765`）与公网页面共同验证。逐项记录与未验项见 [TODO.md](TODO.md)。
 
 ## 许可证
 
