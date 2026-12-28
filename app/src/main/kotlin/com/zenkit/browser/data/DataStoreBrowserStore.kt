@@ -1,0 +1,92 @@
+package com.zenkit.browser.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.zenkit.browser.domain.Bookmark
+import com.zenkit.browser.domain.BrowserSettings
+import com.zenkit.browser.domain.BrowserStateCodec
+import com.zenkit.browser.domain.DefaultShortcuts
+import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.SearchEngine
+import com.zenkit.browser.domain.Shortcut
+import com.zenkit.browser.domain.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+
+private val Context.browserPreferences by preferencesDataStore(name = "browser_prefs")
+
+/** 基于 DataStore Preferences 的本地存储；所有写入经 read-modify-write 在 edit 事务内完成。 */
+class DataStoreBrowserStore(context: Context) : BrowserStore {
+
+    private val appContext = context.applicationContext
+
+    override val state: Flow<BrowserStoreState> = appContext.browserPreferences.data
+        .catch { error ->
+            if (error is IOException) emit(emptyPreferences()) else throw error
+        }
+        .map { prefs -> prefs.toStoreState() }
+
+    override suspend fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
+        appContext.browserPreferences.edit { prefs ->
+            val next = transform(prefs.toStoreState().settings)
+            prefs[Keys.HOMEPAGE] = next.homepage
+            prefs[Keys.SEARCH_ENGINE] = next.searchEngine.key
+            prefs[Keys.FONT_SCALE] = next.fontScalePercent
+            prefs[Keys.THEME_MODE] = next.themeMode.key
+        }
+    }
+
+    override suspend fun updateShortcuts(transform: (List<Shortcut>) -> List<Shortcut>) {
+        appContext.browserPreferences.edit { prefs ->
+            val current = prefs.readShortcuts()
+            prefs[Keys.SHORTCUTS] = BrowserStateCodec.encodeShortcuts(transform(current))
+        }
+    }
+
+    override suspend fun updateBookmarks(transform: (List<Bookmark>) -> List<Bookmark>) {
+        appContext.browserPreferences.edit { prefs ->
+            val current = BrowserStateCodec.decodeBookmarks(prefs[Keys.BOOKMARKS])
+            prefs[Keys.BOOKMARKS] = BrowserStateCodec.encodeBookmarks(transform(current))
+        }
+    }
+
+    override suspend fun updateHistory(transform: (List<HistoryEntry>) -> List<HistoryEntry>) {
+        appContext.browserPreferences.edit { prefs ->
+            val current = BrowserStateCodec.decodeHistory(prefs[Keys.HISTORY])
+            prefs[Keys.HISTORY] = BrowserStateCodec.encodeHistory(transform(current))
+        }
+    }
+
+    private fun Preferences.readShortcuts(): List<Shortcut> =
+        this[Keys.SHORTCUTS]?.let { BrowserStateCodec.decodeShortcuts(it) } ?: DefaultShortcuts.items
+
+    private fun Preferences.toStoreState(): BrowserStoreState = BrowserStoreState(
+        settings = BrowserSettings(
+            homepage = this[Keys.HOMEPAGE] ?: "",
+            searchEngine = SearchEngine.fromKey(this[Keys.SEARCH_ENGINE]),
+            fontScalePercent = this[Keys.FONT_SCALE] ?: BrowserSettings().fontScalePercent,
+            themeMode = ThemeMode.fromKey(this[Keys.THEME_MODE]),
+        ),
+        shortcuts = readShortcuts(),
+        bookmarks = BrowserStateCodec.decodeBookmarks(this[Keys.BOOKMARKS]),
+        history = BrowserStateCodec.decodeHistory(this[Keys.HISTORY]),
+        loaded = true,
+    )
+
+    private object Keys {
+        val HOMEPAGE = stringPreferencesKey("settings_homepage")
+        val SEARCH_ENGINE = stringPreferencesKey("settings_search_engine")
+        val FONT_SCALE = intPreferencesKey("settings_font_scale")
+        val THEME_MODE = stringPreferencesKey("settings_theme_mode")
+        val SHORTCUTS = stringPreferencesKey("shortcuts")
+        val BOOKMARKS = stringPreferencesKey("bookmarks")
+        val HISTORY = stringPreferencesKey("history")
+    }
+}

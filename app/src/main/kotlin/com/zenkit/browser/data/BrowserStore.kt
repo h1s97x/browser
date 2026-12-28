@@ -1,0 +1,27 @@
+package com.zenkit.browser.data
+
+import com.zenkit.browser.domain.Bookmark
+import com.zenkit.browser.domain.BrowserSettings
+import com.zenkit.browser.domain.DefaultShortcuts
+import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.Shortcut
+import kotlinx.coroutines.flow.Flow
+
+/** 本地持久化的完整快照。[loaded] 为 false 表示尚未从磁盘读出。 */
+data class BrowserStoreState(
+    val settings: BrowserSettings = BrowserSettings(),
+    val shortcuts: List<Shortcut> = DefaultShortcuts.items,
+    val bookmarks: List<Bookmark> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
+    val loaded: Boolean = false,
+)
+
+/** 浏览器本地数据仓库（设置、快捷入口、书签、历史）。 */
+interface BrowserStore {
+    val state: Flow<BrowserStoreState>
+
+    suspend fun updateSettings(transform: (BrowserSettings) -> BrowserSettings)
+    suspend fun updateShortcuts(transform: (List<Shortcut>) -> List<Shortcut>)
+    suspend fun updateBookmarks(transform: (List<Bookmark>) -> List<Bookmark>)
+    suspend fun updateHistory(transform: (List<HistoryEntry>) -> List<HistoryEntry>)
+}
