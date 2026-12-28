@@ -16,7 +16,9 @@ import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.web.BrowserWebController
 import com.zenkit.browser.web.BrowserWebListener
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -33,6 +35,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BrowserViewModelTest {
 
     @BeforeTest
@@ -132,7 +135,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun incognitoSkipsHistoryWrites() {
+    fun incognitoSkipsHistoryWrites() = runTest {
         val f = Fixture()
         val tabId = f.tabId
         f.vm.toggleIncognito()
@@ -229,7 +232,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun tabsNewSwitchCloseAndLimit() {
+    fun tabsNewSwitchCloseAndLimit() = runTest {
         val f = Fixture()
         val id1 = f.tabId
         f.vm.newTab()
@@ -270,7 +273,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun bookmarksToggleAddsAndRemoves() {
+    fun bookmarksToggleAddsAndRemoves() = runTest {
         val f = Fixture()
         val tabId = f.tabId
         f.vm.toggleBookmark()
@@ -294,7 +297,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun historyRemoveAndClear() {
+    fun historyRemoveAndClear() = runTest {
         val f = Fixture()
         val tabId = f.tabId
         f.vm.onAddressSubmit("https://a.com")
@@ -314,7 +317,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun settingsUpdateStateStoreAndWebZoom() {
+    fun settingsUpdateStateStoreAndWebZoom() = runTest {
         val f = Fixture()
         assertTrue(f.vm.setHomepage(" home.example.com "))
         assertEquals("http://home.example.com", f.vm.uiState.value.settings.homepage)
@@ -344,7 +347,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun shortcutsCrudAndReset() {
+    fun shortcutsCrudAndReset() = runTest {
         val f = Fixture()
         assertFalse(f.vm.addShortcut("bad", "not a url"))
         assertTrue(f.vm.messages.first().startsWith("网址无效"))
@@ -375,7 +378,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun shortcutsMaxLimitShowsMessage() {
+    fun shortcutsMaxLimitShowsMessage() = runTest {
         val f = Fixture()
         repeat(ShortcutLimitExtra) { f.vm.addShortcut("S$it", "https://s$it.example.com") }
         f.vm.addShortcut("Overflow", "https://overflow.example.com")
@@ -385,7 +388,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun downloadRequestEnqueuesAndRefreshes() {
+    fun downloadRequestEnqueuesAndRefreshes() = runTest {
         val f = Fixture()
         val tabId = f.tabId
         f.web.cookie = "sid=abc"
@@ -416,7 +419,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun downloadsRefreshRemoveAndOpen() {
+    fun downloadsRefreshRemoveAndOpen() = runTest {
         val f = Fixture()
         f.downloads.items += DownloadItem(7L, "a.bin", "https://a.com/a.bin", 8, 10, 10, "content://downloads/7")
         f.vm.refreshDownloads()
@@ -435,7 +438,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun blockedSchemeShowsTruncatedMessage() {
+    fun blockedSchemeShowsTruncatedMessage() = runTest {
         val f = Fixture()
         val longUrl = "intent://" + "x".repeat(80)
         f.vm.onBlockedScheme(f.tabId, longUrl)
@@ -472,7 +475,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun loadUrlFailureKeepsTabHomeAndShowsMessage() {
+    fun loadUrlFailureKeepsTabHomeAndShowsMessage() = runTest {
         val f = Fixture()
         f.web.loadUrlResult = false
         f.vm.onAddressSubmit("https://a.com")
