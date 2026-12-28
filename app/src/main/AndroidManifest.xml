@@ -4,9 +4,11 @@
     <!-- ZenKit 套件中唯一需要联网权限的应用：仅用于加载网页与下载文件 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 浏览器必须能打开 http:// 网页：Android 9+ 默认禁止明文流量，这里显式放开 -->
     <application
         android:name=".BrowserApplication"
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

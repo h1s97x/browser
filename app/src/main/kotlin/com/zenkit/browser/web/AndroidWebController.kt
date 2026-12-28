@@ -177,6 +177,10 @@ class AndroidWebController(context: Context) : BrowserWebController {
                 if (!title.isNullOrBlank()) listener?.onReceivedTitle(tabId, title)
             }
         }
+        // 页面里的下载链接（含 download 属性 / Content-Disposition 附件）交给 ViewModel 入队系统 DownloadManager
+        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            listener?.onDownloadRequested(tabId, url, userAgent, contentDisposition, mimeType)
+        }
     }
 
     /** 返回 true 表示拦截该导航。 */
@@ -205,7 +209,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
             WebViewClient.ERROR_REDIRECT_LOOP -> "重定向次数过多"
             WebViewClient.ERROR_IO -> "网络读写错误"
             WebViewClient.ERROR_PROXY_AUTHENTICATION -> "代理认证失败"
-            WebViewClient.ERROR_UNKNOWN -> "未知错误"
+            WebViewClient.ERROR_UNKNOWN -> fallback ?: "未知错误"
             else -> fallback ?: "加载失败"
         }
     }
