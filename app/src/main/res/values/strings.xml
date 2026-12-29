@@ -42,6 +42,7 @@
     <!-- 主页 -->
     <string name="home_title">常用站点</string>
     <string name="home_subtitle">轻点快捷入口即可打开，可随时编辑</string>
+    <string name="home_edit_hint">点按编辑，长按拖动排序</string>
     <string name="home_edit">编辑</string>
     <string name="home_done">完成</string>
     <string name="home_add_shortcut">添加快捷方式</string>

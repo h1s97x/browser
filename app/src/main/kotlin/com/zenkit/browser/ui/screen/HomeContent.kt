@@ -2,6 +2,7 @@ package com.zenkit.browser.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +50,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.ui.components.BrowserClickableCard
@@ -66,8 +72,39 @@ import com.zenkit.browser.ui.theme.BrowserSmallShape
 /** 内置离线说明页（assets/about.html），断网时也能验证 WebView 加载与 JS。 */
 const val ABOUT_PAGE_URL = "file:///android_asset/about.html"
 
+/** 快捷入口网格列数。 */
+internal const val SHORTCUT_GRID_COLUMNS = 4
+
+private val TileColumnSpacing = 8.dp
+private val TileRowSpacing = 10.dp
+
 /**
- * 主页：常用站点快捷入口（可编辑 / 增删 / 恢复默认，错峰入场 + 按压回弹）
+ * 根据拖拽位移计算快捷入口目标下标：按 [SHORTCUT_GRID_COLUMNS] 列网格把位移换算成行列偏移，
+ * 并夹在 `0 until itemCount` 范围内。
+ */
+internal fun dragTargetIndex(
+    fromIndex: Int,
+    itemCount: Int,
+    offsetX: Float,
+    offsetY: Float,
+    tileWidth: Float,
+    tileHeight: Float,
+    columnSpacing: Float,
+    rowSpacing: Float,
+): Int {
+    if (itemCount <= 0) return 0
+    if (itemCount == 1 || tileWidth <= 0f || tileHeight <= 0f) return fromIndex.coerceIn(0, itemCount - 1)
+    val pitchX = tileWidth + columnSpacing
+    val pitchY = tileHeight + rowSpacing
+    val startRow = fromIndex / SHORTCUT_GRID_COLUMNS
+    val startCol = fromIndex % SHORTCUT_GRID_COLUMNS
+    val row = (startRow + (offsetY / pitchY).roundToInt()).coerceAtLeast(0)
+    val col = (startCol + (offsetX / pitchX).roundToInt()).coerceIn(0, SHORTCUT_GRID_COLUMNS - 1)
+    return (row * SHORTCUT_GRID_COLUMNS + col).coerceIn(0, itemCount - 1)
+}
+
+/**
+ * 主页：常用站点快捷入口（可编辑 / 增删 / 长按拖拽排序 / 恢复默认，错峰入场 + 按压回弹）
  * + 内置离线说明页入口。
  */
 @Composable
@@ -78,6 +115,7 @@ fun HomeContent(
     onUpdateShortcut: (id: String, title: String, url: String) -> Boolean,
     onRemoveShortcut: (String) -> Unit,
     onResetShortcuts: () -> Unit,
+    onMoveShortcut: (fromIndex: Int, toIndex: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = BrowserDesign.palette
@@ -103,7 +141,7 @@ fun HomeContent(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = stringResource(R.string.home_subtitle),
+                    text = stringResource(if (editing) R.string.home_edit_hint else R.string.home_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.mutedText,
                 )
@@ -130,13 +168,13 @@ fun HomeContent(
         }
 
         val tiles: List<Shortcut?> = shortcuts + listOf(null)
-        tiles.chunked(4).forEachIndexed { rowIndex, row ->
+        tiles.chunked(SHORTCUT_GRID_COLUMNS).forEachIndexed { rowIndex, row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(TileColumnSpacing),
             ) {
                 row.forEachIndexed { columnIndex, shortcut ->
-                    val tileIndex = rowIndex * 4 + columnIndex
+                    val tileIndex = rowIndex * SHORTCUT_GRID_COLUMNS + columnIndex
                     if (shortcut == null) {
                         Reveal(
                             delayMs = BrowserMotion.staggerDelayMs(tileIndex),
@@ -155,6 +193,9 @@ fun HomeContent(
                             ShortcutTile(
                                 shortcut = shortcut,
                                 editing = editing,
+                                index = tileIndex,
+                                itemCount = shortcuts.size,
+                                onMove = onMoveShortcut,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     if (editing) editingShortcutId = shortcut.id else onOpenUrl(shortcut.url)
@@ -163,9 +204,9 @@ fun HomeContent(
                         }
                     }
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(SHORTCUT_GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(TileRowSpacing))
         }
 
         if (editing && shortcuts.isNotEmpty()) {
@@ -263,14 +304,69 @@ private fun tileColor(key: String): Color {
 private fun ShortcutTile(
     shortcut: Shortcut,
     editing: Boolean,
+    index: Int,
+    itemCount: Int,
+    onMove: (fromIndex: Int, toIndex: Int) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = BrowserDesign.palette
     val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberBrowserHaptics()
     val base = tileColor(shortcut.url)
+    var dragging by remember { mutableStateOf(false) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    val dragModifier = if (editing) {
+        Modifier
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer {
+                translationX = dragOffset.x
+                translationY = dragOffset.y
+                val s = if (dragging) 1.08f else 1f
+                scaleX = s
+                scaleY = s
+            }
+            .pointerInput(shortcut.id, editing, index, itemCount) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        dragging = true
+                        dragOffset = Offset.Zero
+                        haptics(BrowserHaptic.TICK)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffset += dragAmount
+                    },
+                    onDragEnd = {
+                        val target = dragTargetIndex(
+                            fromIndex = index,
+                            itemCount = itemCount,
+                            offsetX = dragOffset.x,
+                            offsetY = dragOffset.y,
+                            tileWidth = size.width.toFloat(),
+                            tileHeight = size.height.toFloat(),
+                            columnSpacing = TileColumnSpacing.toPx(),
+                            rowSpacing = TileRowSpacing.toPx(),
+                        )
+                        dragging = false
+                        dragOffset = Offset.Zero
+                        if (target != index) {
+                            haptics(BrowserHaptic.CLICK)
+                            onMove(index, target)
+                        }
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        dragOffset = Offset.Zero
+                    },
+                )
+            }
+    } else {
+        Modifier
+    }
     Column(
         modifier = modifier
+            .then(dragModifier)
             .clip(BrowserSmallShape)
             .clickableWithFeedback(
                 interactionSource = interaction,

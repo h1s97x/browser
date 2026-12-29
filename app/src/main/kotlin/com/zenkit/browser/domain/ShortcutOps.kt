@@ -37,5 +37,15 @@ object ShortcutOps {
 
     fun remove(list: List<Shortcut>, id: String): List<Shortcut> = list.filterNot { it.id == id }
 
+    /** 把 [fromIndex] 处的快捷入口移动到 [toIndex]；下标越界或相同时原样返回。 */
+    fun move(list: List<Shortcut>, fromIndex: Int, toIndex: Int): List<Shortcut> {
+        if (fromIndex == toIndex) return list
+        if (fromIndex !in list.indices || toIndex !in list.indices) return list
+        val moved = list.toMutableList()
+        val item = moved.removeAt(fromIndex)
+        moved.add(toIndex, item)
+        return moved
+    }
+
     fun reset(): List<Shortcut> = DefaultShortcuts.items
 }

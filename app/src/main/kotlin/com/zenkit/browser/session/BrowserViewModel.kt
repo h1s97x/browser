@@ -602,6 +602,16 @@ class BrowserViewModel(
         emitMessage("已恢复默认快捷入口")
     }
 
+    /** 拖拽排序快捷入口：[fromIndex] 为原下标，[toIndex] 为目标下标（移动后所在位置）。 */
+    fun moveShortcut(fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex) return
+        if (fromIndex !in _uiState.value.shortcuts.indices) return
+        if (toIndex !in _uiState.value.shortcuts.indices) return
+        viewModelScope.launch {
+            store.updateShortcuts { list -> ShortcutOps.move(list, fromIndex, toIndex) }
+        }
+    }
+
     private fun normalizeShortcutUrl(raw: String): String? =
         AddressResolver.normalizeHomepageUrl(raw)?.takeIf {
             it.startsWith("http://") || it.startsWith("https://")

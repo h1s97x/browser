@@ -843,6 +843,24 @@ class BrowserViewModelTest {
         assertEquals(firstId, f.web.clearFindCalls.last())
     }
 
+    @Test
+    fun moveShortcutReordersPersistedShortcuts() {
+        val f = Fixture()
+        val original = f.vm.uiState.value.shortcuts
+        assertEquals(DefaultShortcuts.items, original)
+
+        f.vm.moveShortcut(0, 2)
+        val moved = f.store.current.shortcuts
+        assertEquals(original.size, moved.size)
+        assertEquals(listOf(original[1].id, original[2].id, original[0].id), moved.take(3).map { it.id })
+
+        // 相同或越界下标不改变数据
+        f.vm.moveShortcut(0, 0)
+        f.vm.moveShortcut(0, 99)
+        f.vm.moveShortcut(-1, 0)
+        assertEquals(moved, f.store.current.shortcuts)
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(ShortcutLimitExtra + 1) { last = f.vm.messages.first() }

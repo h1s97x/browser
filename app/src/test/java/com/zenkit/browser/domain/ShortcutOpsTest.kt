@@ -65,4 +65,20 @@ class ShortcutOpsTest {
         assertEquals(listOf("2"), ShortcutOps.remove(list, "1").map { it.id })
         assertEquals(DefaultShortcuts.items, ShortcutOps.reset())
     }
+
+    @Test
+    fun moveReordersAndIgnoresInvalidIndexes() {
+        val list = listOf(
+            Shortcut("1", "A", "https://a.com"),
+            Shortcut("2", "B", "https://b.com"),
+            Shortcut("3", "C", "https://c.com"),
+        )
+        assertEquals(listOf("2", "3", "1"), ShortcutOps.move(list, 0, 2).map { it.id })
+        assertEquals(listOf("2", "1", "3"), ShortcutOps.move(list, 1, 0).map { it.id })
+        assertEquals(list, ShortcutOps.move(list, 1, 1))
+        assertEquals(list, ShortcutOps.move(list, -1, 1))
+        assertEquals(list, ShortcutOps.move(list, 0, 3))
+        assertEquals(list, ShortcutOps.move(list, 3, 0))
+        assertEquals(emptyList(), ShortcutOps.move(emptyList(), 0, 0))
+    }
 }

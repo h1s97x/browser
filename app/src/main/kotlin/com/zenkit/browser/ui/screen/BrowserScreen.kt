@@ -369,6 +369,7 @@ fun MainBrowserScreen(
                             onUpdateShortcut = { id, title, url -> viewModel.updateShortcut(id, title, url) },
                             onRemoveShortcut = { id -> viewModel.removeShortcut(id) },
                             onResetShortcuts = { viewModel.resetShortcuts() },
+                            onMoveShortcut = { from, to -> viewModel.moveShortcut(from, to) },
                         )
                     } else {
                         androidx.compose.runtime.key(current.id) {
