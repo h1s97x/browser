@@ -2,30 +2,45 @@ package com.zenkit.browser.web
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Looper
 import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.zenkit.browser.session.JsDialogRequest
+import com.zenkit.browser.session.JsDialogType
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 基于系统 WebView 的控制实现：每个标签页一个 WebView，惰性创建、按需挂载到 Compose 容器。
  *
  * `target=_blank` 与 `window.open` 通过 [WebChromeClient.onCreateWindow] 截获目标地址，
- * 交给上层在新标签页中打开，当前页面保持不变。
+ * 交给上层在新标签页中打开，当前页面保持不变；`alert` / `confirm` / `prompt`
+ * 通过 [WebChromeClient.onJsAlert] 等回调交给应用内对话框处理。
  */
 class AndroidWebController(context: Context) : BrowserWebController {
 
     private val appContext = context.applicationContext
     private val webViews = LinkedHashMap<String, WebView>()
     private var textZoomPercent = 100
+    private var jsDialogSeq = 0L
+    private val pendingJsDialogs = mutableMapOf<String, PendingJsDialog>()
+    private var fileChooser: BrowserFileChooser? = null
+    private var fileChooserSeq = 0L
+    private var pendingFileRequest: PendingFileRequest? = null
+
+    private data class PendingJsDialog(val tabId: String, val result: JsResult)
+    private data class PendingFileRequest(val id: Long, val callback: ValueCallback<Array<Uri>>)
 
     override var listener: BrowserWebListener? = null
 
@@ -73,6 +88,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
     }
 
     override fun destroyTab(tabId: String) {
+        cancelJsDialogs(tabId)
         val webView = webViews.remove(tabId) ?: return
         (webView.parent as? ViewGroup)?.removeView(webView)
         try {
@@ -87,7 +103,54 @@ class AndroidWebController(context: Context) : BrowserWebController {
     }
 
     override fun destroyAll() {
+        cancelAllJsDialogs()
+        cancelPendingFileRequest()
         webViews.keys.toList().forEach { destroyTab(it) }
+    }
+
+    override fun setFileChooser(chooser: BrowserFileChooser?) {
+        if (fileChooser !== chooser) {
+            // 选择器被替换/移除时，未完成的请求回传 null，避免网页 input 一直等待
+            cancelPendingFileRequest()
+        }
+        fileChooser = chooser
+    }
+
+    private fun cancelPendingFileRequest() {
+        val pending = pendingFileRequest ?: return
+        pendingFileRequest = null
+        runCatching { pending.callback.onReceiveValue(null) }
+    }
+
+    override fun resolveJsDialog(tabId: String, requestId: String, confirm: Boolean, input: String?) {
+        val pending = pendingJsDialogs[requestId] ?: return
+        if (pending.tabId != tabId) return
+        pendingJsDialogs.remove(requestId)
+        try {
+            val result = pending.result
+            if (confirm) {
+                if (result is JsPromptResult) result.confirm(input.orEmpty()) else result.confirm()
+            } else {
+                result.cancel()
+            }
+        } catch (_: Throwable) {
+            // 页面已销毁等情况忽略
+        }
+    }
+
+    private fun cancelJsDialogs(tabId: String) {
+        val ids = pendingJsDialogs.filterValues { it.tabId == tabId }.keys.toList()
+        ids.forEach { id ->
+            pendingJsDialogs.remove(id)?.let { pending ->
+                runCatching { pending.result.cancel() }
+            }
+        }
+    }
+
+    private fun cancelAllJsDialogs() {
+        val pendings = pendingJsDialogs.values.toList()
+        pendingJsDialogs.clear()
+        pendings.forEach { pending -> runCatching { pending.result.cancel() } }
     }
 
     override fun attachTo(tabId: String, container: ViewGroup) {
@@ -181,6 +244,72 @@ class AndroidWebController(context: Context) : BrowserWebController {
 
             override fun onReceivedTitle(view: WebView, title: String?) {
                 if (!title.isNullOrBlank()) listener?.onReceivedTitle(tabId, title)
+            }
+
+            override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean =
+                enqueueJsDialog(tabId, JsDialogType.ALERT, message.orEmpty(), "", result)
+
+            override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean =
+                enqueueJsDialog(tabId, JsDialogType.CONFIRM, message.orEmpty(), "", result)
+
+            override fun onJsPrompt(
+                view: WebView,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult,
+            ): Boolean = enqueueJsDialog(tabId, JsDialogType.PROMPT, message.orEmpty(), defaultValue.orEmpty(), result)
+
+            /** 暂存 WebView 的 JS 结果并通知上层弹窗；无监听者时直接取消，避免阻塞页面脚本。 */
+            private fun enqueueJsDialog(
+                tabId: String,
+                type: JsDialogType,
+                message: String,
+                defaultValue: String,
+                result: JsResult,
+            ): Boolean {
+                val currentListener = listener
+                if (currentListener == null) {
+                    runCatching { result.cancel() }
+                    return true
+                }
+                val requestId = "js-${++jsDialogSeq}"
+                pendingJsDialogs[requestId] = PendingJsDialog(tabId, result)
+                currentListener.onJsDialogRequested(
+                    tabId,
+                    JsDialogRequest(
+                        id = requestId,
+                        tabId = tabId,
+                        type = type,
+                        message = message,
+                        defaultValue = defaultValue,
+                    ),
+                )
+                return true
+            }
+
+            override fun onShowFileChooser(
+                view: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams,
+            ): Boolean {
+                val requestId = ++fileChooserSeq
+                cancelPendingFileRequest()
+                val chooser = fileChooser
+                if (chooser == null) {
+                    runCatching { filePathCallback.onReceiveValue(null) }
+                    return true
+                }
+                pendingFileRequest = PendingFileRequest(requestId, filePathCallback)
+                chooser.launch(fileChooserParams) { uris ->
+                    val pending = pendingFileRequest
+                    if (pending == null || pending.id != requestId) return@launch
+                    pendingFileRequest = null
+                    runCatching {
+                        pending.callback.onReceiveValue(uris?.takeIf { it.isNotEmpty() }?.toTypedArray())
+                    }
+                }
+                return true
             }
 
             override fun onCreateWindow(

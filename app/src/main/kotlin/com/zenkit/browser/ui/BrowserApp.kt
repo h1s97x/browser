@@ -66,6 +66,9 @@ fun BrowserApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var route by rememberSaveable { mutableStateOf(BrowserRoute.MAIN) }
 
+    // 网页 <input type="file"> 统一走系统文件选择器（SAF），无需存储权限
+    BindWebFileChooser(webController)
+
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (state.settings.themeMode) {
         ThemeMode.SYSTEM -> systemDark

@@ -9,6 +9,7 @@
     <string name="action_edit">编辑</string>
     <string name="action_save">保存</string>
     <string name="action_cancel">取消</string>
+    <string name="action_ok">确定</string>
     <string name="action_refresh">刷新</string>
     <string name="action_clear">清空</string>
     <string name="list_count">%1$d 项</string>
@@ -55,6 +56,11 @@
     <string name="shortcut_url_label">网址</string>
     <string name="shortcut_title_hint">例如：哔哩哔哩</string>
     <string name="shortcut_url_hint">https://example.com</string>
+
+    <!-- 网页 JS 弹窗 -->
+    <string name="js_alert_title">网页提示</string>
+    <string name="js_confirm_title">网页确认</string>
+    <string name="js_prompt_title">网页输入</string>
 
     <!-- 网页错误 -->
     <string name="error_title">无法打开网页</string>

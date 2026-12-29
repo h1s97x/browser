@@ -38,7 +38,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,7 +50,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +84,8 @@ import com.zenkit.browser.session.BrowserError
 import com.zenkit.browser.session.BrowserTab
 import com.zenkit.browser.session.BrowserUiState
 import com.zenkit.browser.session.BrowserViewModel
+import com.zenkit.browser.session.JsDialogRequest
+import com.zenkit.browser.session.JsDialogType
 import com.zenkit.browser.ui.components.BackGlyph
 import com.zenkit.browser.ui.components.BookmarkGlyph
 import com.zenkit.browser.ui.components.BrowserHaptic
@@ -476,6 +482,96 @@ fun MainBrowserScreen(
             }
         }
     }
+
+    // ---------- 网页 JS 弹窗（alert / confirm / prompt） ----------
+    state.jsDialog?.let { dialog ->
+        JsDialogOverlay(
+            dialog = dialog,
+            onConfirm = { input -> viewModel.respondJsDialog(confirm = true, input = input) },
+            onDismiss = { viewModel.respondJsDialog(confirm = false) },
+        )
+    }
+}
+
+/** 应用内网页弹窗：alert 只有确定；confirm 询问是否确认；prompt 附带单行输入框。 */
+@Composable
+private fun JsDialogOverlay(
+    dialog: JsDialogRequest,
+    onConfirm: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = BrowserDesign.palette
+    val haptics = rememberBrowserHaptics()
+    var input by remember(dialog.id) { mutableStateOf(dialog.defaultValue) }
+    val titleRes = when (dialog.type) {
+        JsDialogType.ALERT -> R.string.js_alert_title
+        JsDialogType.CONFIRM -> R.string.js_confirm_title
+        JsDialogType.PROMPT -> R.string.js_prompt_title
+    }
+    AlertDialog(
+        onDismissRequest = {
+            haptics(BrowserHaptic.REJECT)
+            onDismiss()
+        },
+        containerColor = palette.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = stringResource(titleRes),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column {
+                if (dialog.message.isNotBlank()) {
+                    Text(
+                        text = dialog.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.mutedText,
+                    )
+                }
+                if (dialog.type == JsDialogType.PROMPT) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        shape = BrowserSmallShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    haptics(BrowserHaptic.CONFIRM)
+                    onConfirm(if (dialog.type == JsDialogType.PROMPT) input else null)
+                },
+                shape = BrowserPillShape,
+            ) {
+                Text(text = stringResource(R.string.action_ok))
+            }
+        },
+        dismissButton = if (dialog.type == JsDialogType.ALERT) {
+            null
+        } else {
+            {
+                TextButton(
+                    onClick = {
+                        haptics(BrowserHaptic.REJECT)
+                        onDismiss()
+                    },
+                    shape = BrowserPillShape,
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.mutedText),
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        },
+    )
 }
 
 /** 顶部 2dp 网页加载进度条，按当前进度平滑推进，加载结束时淡出。 */

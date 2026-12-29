@@ -71,6 +71,7 @@
   .result.ok { color: var(--ok); font-weight: 600; }
   .link { color: var(--accent); font-weight: 600; text-decoration: none; }
   .link:active { opacity: 0.75; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 18px; }
 </style>
 </head>
@@ -91,6 +92,24 @@
     <p>点击下面的链接打开同页面的带参数版本，再用底部「后退」「前进」验证历史栈：</p>
     <a id="next" class="link" href="about.html?from=link">打开带参数页面（?from=link）</a>
     <p id="query" class="result">当前查询参数：无</p>
+  </section>
+
+  <section class="card">
+    <h2>JavaScript 弹窗测试</h2>
+    <p>点击按钮应弹出应用内对话框（提示 / 确认 / 输入）：</p>
+    <p class="buttons">
+      <button id="alertBtn" type="button">alert 提示</button>
+      <button id="confirmBtn" type="button">confirm 确认</button>
+      <button id="promptBtn" type="button">prompt 输入</button>
+    </p>
+    <p id="dialog" class="result">尚未触发弹窗</p>
+  </section>
+
+  <section class="card">
+    <h2>文件选择上传测试</h2>
+    <p>点击选择文件，应打开系统文件选择器（SAF，无需存储权限，支持多选）：</p>
+    <p><input id="upload" type="file" accept="image/*,video/*,audio/*,.pdf,.txt,.zip" multiple></p>
+    <p id="uploadResult" class="result">尚未选择文件</p>
   </section>
 
   <section class="card">
@@ -126,6 +145,38 @@
       windowBox.textContent = '已请求 window.open（?from=popup）';
       windowBox.className = 'result ok';
       return opened;
+    });
+    var dialogBox = document.getElementById('dialog');
+    document.getElementById('alertBtn').addEventListener('click', function () {
+      alert('这是一个 alert 提示');
+      dialogBox.textContent = 'alert 已关闭';
+      dialogBox.className = 'result ok';
+    });
+    document.getElementById('confirmBtn').addEventListener('click', function () {
+      var ok = confirm('确认继续吗？');
+      dialogBox.textContent = 'confirm 结果：' + (ok ? '确定' : '取消');
+      dialogBox.className = 'result ok';
+    });
+    document.getElementById('promptBtn').addEventListener('click', function () {
+      var value = prompt('请输入内容', 'ZenKit');
+      dialogBox.textContent = 'prompt 结果：' + (value === null ? '已取消' : value);
+      dialogBox.className = 'result ok';
+    });
+    var upload = document.getElementById('upload');
+    var uploadBox = document.getElementById('uploadResult');
+    upload.addEventListener('change', function () {
+      var files = upload.files;
+      if (!files || files.length === 0) {
+        uploadBox.textContent = '未选择文件';
+        uploadBox.className = 'result';
+        return;
+      }
+      var names = [];
+      for (var i = 0; i < files.length; i++) {
+        names.push(files[i].name + ' (' + files[i].size + ' B)');
+      }
+      uploadBox.textContent = '已选择 ' + files.length + ' 个：' + names.join('，');
+      uploadBox.className = 'result ok';
     });
   })();
 </script>

@@ -155,6 +155,7 @@ class BrowserViewModel(
         val tab = _uiState.value.currentTab ?: return
         webController.destroyTab(tab.id)
         failedTabs.remove(tab.id)
+        if (_uiState.value.jsDialog?.tabId == tab.id) _uiState.update { it.copy(jsDialog = null) }
         updateTab(tab.id) { BrowserTab(id = it.id) }
         maybeLoadHomepage(tab.id)
     }
@@ -260,6 +261,23 @@ class BrowserViewModel(
         openInNewTab(url)
     }
 
+    override fun onJsDialogRequested(tabId: String, request: JsDialogRequest) {
+        val state = _uiState.value
+        // 标签页已不在或已有弹窗等待回答时，直接取消新弹窗，避免页面脚本一直挂起
+        if (state.tabs.none { it.id == tabId } || state.jsDialog != null) {
+            webController.resolveJsDialog(tabId, request.id, confirm = false)
+            return
+        }
+        _uiState.update { it.copy(jsDialog = request) }
+    }
+
+    /** 回答当前网页 JS 弹窗；[input] 仅 prompt 确认时使用，取消时忽略。 */
+    fun respondJsDialog(confirm: Boolean, input: String? = null) {
+        val dialog = _uiState.value.jsDialog ?: return
+        _uiState.update { it.copy(jsDialog = null) }
+        webController.resolveJsDialog(dialog.tabId, dialog.id, confirm, input)
+    }
+
     // ---------- 标签页 ----------
 
     /** 在新标签页打开链接并切换过去；达到标签上限时提示并返回 false。 */
@@ -300,6 +318,7 @@ class BrowserViewModel(
         if (index < 0) return
         webController.destroyTab(tabId)
         failedTabs.remove(tabId)
+        if (state.jsDialog?.tabId == tabId) _uiState.update { it.copy(jsDialog = null) }
         val remaining = state.tabs.filterNot { it.id == tabId }
         if (remaining.isEmpty()) {
             val fresh = BrowserTab(id = idGen())

@@ -532,6 +532,71 @@ class BrowserViewModelTest {
         assertEquals("无法加载网页：系统 WebView 不可用", f.vm.messages.first())
     }
 
+    @Test
+    fun jsDialogShowsAndResolvesConfirmAndPrompt() {
+        val f = Fixture()
+        val tabId = f.tabId
+        val listener = f.web.listener!!
+
+        val confirmRequest = JsDialogRequest("d1", tabId, JsDialogType.CONFIRM, "确认删除？")
+        listener.onJsDialogRequested(tabId, confirmRequest)
+        assertEquals(confirmRequest, f.vm.uiState.value.jsDialog)
+
+        f.vm.respondJsDialog(confirm = true)
+        assertNull(f.vm.uiState.value.jsDialog)
+        assertEquals(
+            listOf(ResolvedJsDialog(tabId, "d1", confirm = true, input = null)),
+            f.web.resolvedJsDialogs,
+        )
+
+        listener.onJsDialogRequested(tabId, JsDialogRequest("d2", tabId, JsDialogType.PROMPT, "输入名字", "默认"))
+        f.vm.respondJsDialog(confirm = true, input = "小媛")
+        assertEquals(ResolvedJsDialog(tabId, "d2", confirm = true, input = "小媛"), f.web.resolvedJsDialogs.last())
+        assertNull(f.vm.uiState.value.jsDialog)
+
+        listener.onJsDialogRequested(tabId, JsDialogRequest("d3", tabId, JsDialogType.ALERT, "提示"))
+        f.vm.respondJsDialog(confirm = false)
+        assertEquals(ResolvedJsDialog(tabId, "d3", confirm = false, input = null), f.web.resolvedJsDialogs.last())
+        assertNull(f.vm.uiState.value.jsDialog)
+
+        // 没有待回答弹窗时调用应无副作用
+        f.vm.respondJsDialog(confirm = true)
+        assertEquals(3, f.web.resolvedJsDialogs.size)
+    }
+
+    @Test
+    fun jsDialogFromUnknownTabOrWhileAnotherPendingIsAutoCancelled() {
+        val f = Fixture()
+        val tabId = f.tabId
+        val listener = f.web.listener!!
+
+        listener.onJsDialogRequested("ghost", JsDialogRequest("g1", "ghost", JsDialogType.ALERT, "幽灵"))
+        assertNull(f.vm.uiState.value.jsDialog)
+        assertEquals(listOf(ResolvedJsDialog("ghost", "g1", confirm = false, input = null)), f.web.resolvedJsDialogs)
+
+        listener.onJsDialogRequested(tabId, JsDialogRequest("d1", tabId, JsDialogType.CONFIRM, "第一个"))
+        listener.onJsDialogRequested(tabId, JsDialogRequest("d2", tabId, JsDialogType.ALERT, "第二个"))
+        assertEquals("d1", f.vm.uiState.value.jsDialog?.id)
+        assertEquals(ResolvedJsDialog(tabId, "d2", confirm = false, input = null), f.web.resolvedJsDialogs.last())
+    }
+
+    @Test
+    fun closingTabOrGoingHomeClearsPendingJsDialog() {
+        val f = Fixture()
+        val tabId = f.tabId
+        val listener = f.web.listener!!
+
+        listener.onJsDialogRequested(tabId, JsDialogRequest("d1", tabId, JsDialogType.ALERT, "提示"))
+        f.vm.goHome()
+        assertNull(f.vm.uiState.value.jsDialog)
+
+        f.vm.onAddressSubmit("https://a.com")
+        listener.onJsDialogRequested(tabId, JsDialogRequest("d2", tabId, JsDialogType.CONFIRM, "确认"))
+        assertEquals("d2", f.vm.uiState.value.jsDialog?.id)
+        f.vm.closeTab(tabId)
+        assertNull(f.vm.uiState.value.jsDialog)
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(ShortcutLimitExtra + 1) { last = f.vm.messages.first() }
@@ -566,6 +631,13 @@ private class FakeStore(initial: BrowserStoreState) : BrowserStore {
     }
 }
 
+private data class ResolvedJsDialog(
+    val tabId: String,
+    val requestId: String,
+    val confirm: Boolean,
+    val input: String?,
+)
+
 private class FakeWebController : BrowserWebController {
     override var listener: BrowserWebListener? = null
     val loadedUrls = mutableListOf<Pair<String, String>>()
@@ -575,6 +647,7 @@ private class FakeWebController : BrowserWebController {
     val zoomChanges = mutableListOf<Int>()
     val backCalls = mutableListOf<String>()
     val forwardCalls = mutableListOf<String>()
+    val resolvedJsDialogs = mutableListOf<ResolvedJsDialog>()
     var loadUrlResult = true
     var backResult = true
     var forwardResult = true
@@ -627,6 +700,10 @@ private class FakeWebController : BrowserWebController {
     override fun attachTo(tabId: String, container: ViewGroup) = Unit
 
     override fun detachFrom(container: ViewGroup) = Unit
+
+    override fun resolveJsDialog(tabId: String, requestId: String, confirm: Boolean, input: String?) {
+        resolvedJsDialogs += ResolvedJsDialog(tabId, requestId, confirm, input)
+    }
 }
 
 private class FakeDownloader : Downloader {

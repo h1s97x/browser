@@ -20,6 +20,8 @@ data class BrowserUiState(
     val downloads: List<DownloadItem> = emptyList(),
     val downloadsLoaded: Boolean = false,
     val loaded: Boolean = false,
+    /** 当前等待用户回答的网页 JS 弹窗（alert / confirm / prompt）。 */
+    val jsDialog: JsDialogRequest? = null,
 ) {
     val currentTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()

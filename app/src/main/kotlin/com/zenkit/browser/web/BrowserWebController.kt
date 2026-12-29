@@ -1,6 +1,9 @@
 package com.zenkit.browser.web
 
+import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import com.zenkit.browser.session.JsDialogRequest
 
 /** WebView 事件回调（均在主线程触发）。 */
 interface BrowserWebListener {
@@ -21,6 +24,18 @@ interface BrowserWebListener {
 
     /** 页面请求在新窗口打开链接（`target=_blank` / `window.open`），由上层决定新建标签页。 */
     fun onNewWindowRequested(tabId: String, url: String)
+
+    /** 页面调用 `alert` / `confirm` / `prompt`；由上层展示对话框后调用 [BrowserWebController.resolveJsDialog]。 */
+    fun onJsDialogRequested(tabId: String, request: JsDialogRequest) {}
+}
+
+/** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
+fun interface BrowserFileChooser {
+    /**
+     * 发起文件选择；完成后通过 [onResult] 回传选中的 URI 列表（取消或失败传 null）。
+     * 回调必须在主线程调用，且只会对最近一次请求生效。
+     */
+    fun launch(params: WebChromeClient.FileChooserParams, onResult: (List<Uri>?) -> Unit)
 }
 
 /** 标签页 WebView 控制抽象，便于在 ViewModel 单测中替换为假实现。 */
@@ -50,4 +65,13 @@ interface BrowserWebController {
 
     /** 将容器内 WebView 摘除但保留页面状态（返回内置主页时使用）。 */
     fun detachFrom(container: ViewGroup)
+
+    /**
+     * 回传 JS 弹窗的用户选择：`confirm = false` 表示取消；
+     * `prompt` 确认时 `input` 为输入文本（可为 null，按空串处理）。未知 [requestId] 直接忽略。
+     */
+    fun resolveJsDialog(tabId: String, requestId: String, confirm: Boolean, input: String? = null) = Unit
+
+    /** 设置网页文件选择实现；传 null 表示取消后续上传请求。 */
+    fun setFileChooser(chooser: BrowserFileChooser?) = Unit
 }
