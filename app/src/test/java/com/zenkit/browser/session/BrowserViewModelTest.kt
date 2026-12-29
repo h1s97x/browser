@@ -995,6 +995,52 @@ class BrowserViewModelTest {
         assertEquals(moved, f.store.current.shortcuts)
     }
 
+    @Test
+    fun refreshDownloadsFallsBackToEmptyWhenListFails() {
+        val f = Fixture()
+        f.downloads.listError = IllegalStateException("boom")
+        f.vm.refreshDownloads()
+        assertTrue(f.vm.uiState.value.downloadsLoaded)
+        assertTrue(f.vm.uiState.value.downloads.isEmpty())
+    }
+
+    @Test
+    fun openFindReusesExistingQueryWhenAlreadyVisible() {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.com")
+        val tabId = f.tabId
+        f.vm.openFind()
+        f.vm.updateFindQuery("kotlin")
+        f.vm.openFind()
+        assertTrue(f.vm.uiState.value.findInPage.visible)
+        assertEquals("kotlin", f.vm.uiState.value.findInPage.query)
+        assertEquals(listOf(tabId to "kotlin", tabId to "kotlin"), f.web.findAllCalls)
+    }
+
+    @Test
+    fun pageFinishedWithBlankUrlKeepsCurrentUrl() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onPageFinished(tabId, "   ", false, false)
+        val tab = f.vm.uiState.value.currentTab!!
+        assertEquals("https://a.com", tab.url)
+        assertEquals(100, tab.progress)
+        assertFalse(tab.isLoading)
+    }
+
+    @Test
+    fun onClearedDetachesListenerDestroysTabsAndClearsDownloadCallback() {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.com")
+        val clear = BrowserViewModel::class.java.getDeclaredMethod("onCleared")
+        clear.isAccessible = true
+        clear.invoke(f.vm)
+        assertNull(f.web.listener)
+        assertEquals(listOf("ALL"), f.web.destroyed)
+        assertNull(f.downloads.onFinished)
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }
@@ -1168,7 +1214,12 @@ private class FakeDownloader : Downloader {
         return id
     }
 
-    override fun list(): List<DownloadItem> = items.toList()
+    var listError: Exception? = null
+
+    override fun list(): List<DownloadItem> {
+        listError?.let { throw it }
+        return items.toList()
+    }
 
     override fun remove(id: Long) {
         removed += id
