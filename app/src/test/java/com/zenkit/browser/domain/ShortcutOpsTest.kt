@@ -81,4 +81,32 @@ class ShortcutOpsTest {
         assertEquals(list, ShortcutOps.move(list, 3, 0))
         assertEquals(emptyList(), ShortcutOps.move(emptyList(), 0, 0))
     }
+
+    @Test
+    fun addBlankUrlIsNoOpAndTitleFallsBackToUrl() {
+        val list = listOf(Shortcut("1", "A", "https://a.com"))
+        assertEquals(list, ShortcutOps.add(list, "X", "   ", ids()))
+        val added = ShortcutOps.add(list, "  ", " https://b.com ", ids())
+        assertEquals(Shortcut("s-1", "https://b.com", "https://b.com"), added.last())
+    }
+
+    @Test
+    fun canAddChecksLimitAndExistingUrl() {
+        val full = List(ShortcutOps.MAX_SHORTCUTS) { Shortcut("$it", "S$it", "https://s$it.com") }
+        assertTrue(ShortcutOps.canAdd(emptyList(), "https://a.com"))
+        assertFalse(ShortcutOps.canAdd(full, "https://new.com"))
+        assertTrue(ShortcutOps.canAdd(full, "  https://s0.com  "))
+    }
+
+    @Test
+    fun updateTrimsTitleAndUrlAndKeepsOtherItems() {
+        val list = listOf(Shortcut("1", "A", "https://a.com"), Shortcut("2", "B", "https://b.com"))
+        val updated = ShortcutOps.update(list, "2", "   ", " https://c.com ")
+        assertEquals(
+            listOf(Shortcut("1", "A", "https://a.com"), Shortcut("2", "https://c.com", "https://c.com")),
+            updated,
+        )
+        assertEquals(list, ShortcutOps.remove(list, "unknown"))
+        assertEquals(list, ShortcutOps.move(list, 0, -1))
+    }
 }

@@ -38,4 +38,23 @@ class DownloadModelsTest {
         assertFalse(DownloadUrls.isSupported(null))
         assertFalse(DownloadUrls.isSupported(""))
     }
+
+    @Test
+    fun statusZeroAndProgressEdges() {
+        assertEquals(DownloadStatus.UNKNOWN, DownloadStatus.fromSystemStatus(0))
+        assertEquals(DownloadStatus.PENDING, DownloadStatus.fromSystemStatus(1))
+        assertEquals(DownloadStatus.RUNNING, DownloadStatus.fromSystemStatus(2))
+        assertEquals(DownloadStatus.PAUSED, DownloadStatus.fromSystemStatus(4))
+        assertEquals(DownloadStatus.SUCCESSFUL, DownloadStatus.fromSystemStatus(8))
+        assertEquals(DownloadStatus.FAILED, DownloadStatus.fromSystemStatus(16))
+        val item = DownloadItem(1L, "a.bin", "https://a.com/a.bin", 2, 0, 100, null)
+        assertEquals(0f, item.progress)
+        assertEquals(0f, item.copy(bytesDownloaded = -5).progress)
+        assertEquals(1f, item.copy(bytesDownloaded = 100).progress)
+        assertEquals(0.5f, item.copy(bytesDownloaded = 50).progress)
+        assertNull(item.copy(status = 4).progress)
+        assertNull(item.copy(totalBytes = 0).progress)
+        assertFalse(DownloadUrls.isSupported("ftp://example.com/a.zip"))
+        assertFalse(DownloadUrls.isSupported("http:/example.com"))
+    }
 }

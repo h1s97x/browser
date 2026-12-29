@@ -89,4 +89,44 @@ class BrowserStateCodecTest {
             BrowserStateCodec.decodeTabs("v1\nbroken-line\nhttps://ok.com|OK"),
         )
     }
+
+    @Test
+    fun crlfAndVersionWhitespaceAreAccepted() {
+        val raw = " v1 \r\na|A|https://a.com|100\r\n\r\nb|B|https://b.com|200\r\n"
+        assertEquals(
+            listOf(Bookmark("a", "A", "https://a.com", 100L), Bookmark("b", "B", "https://b.com", 200L)),
+            BrowserStateCodec.decodeBookmarks(raw),
+        )
+        // 缺少版本头视为损坏数据
+        assertTrue(BrowserStateCodec.decodeBookmarks("a|A|https://a.com|100").isEmpty())
+    }
+
+    @Test
+    fun linesWithWrongFieldCountOrBlankKeysAreSkipped() {
+        assertTrue(BrowserStateCodec.decodeBookmarks("v1\na|A|https://a.com|100|extra").isEmpty())
+        assertTrue(BrowserStateCodec.decodeHistory("v1\nh|T|https://a.com|oops").isEmpty())
+        assertTrue(BrowserStateCodec.decodeShortcuts("v1\n|T|https://a.com\nid||   ").isEmpty())
+        assertTrue(BrowserStateCodec.decodeShortcuts("v1\nid|T|https://a.com|extra").isEmpty())
+    }
+
+    @Test
+    fun lowercaseAndTruncatedEscapesAreHandled() {
+        assertEquals("a|b\nc\rd%e", BrowserStateCodec.unescape("a%7cb%0Ac%0dd%25e"))
+        assertEquals("abc%2", BrowserStateCodec.unescape("abc%2"))
+        assertEquals("abc%", BrowserStateCodec.unescape("abc%"))
+        assertEquals("%25", BrowserStateCodec.unescape(BrowserStateCodec.escape("%25")))
+        val item = Bookmark("b1", "A\r\nB", "https://a.com", 1L)
+        assertEquals(listOf(item), BrowserStateCodec.decodeBookmarks(BrowserStateCodec.encodeBookmarks(listOf(item))))
+    }
+
+    @Test
+    fun tabsEmptyListsAndCrlfLines() {
+        assertEquals("v1", BrowserStateCodec.encodeTabs(emptyList()))
+        assertTrue(BrowserStateCodec.decodeTabs("v1").isEmpty())
+        assertTrue(BrowserStateCodec.decodeTabs("v1\nonly-one-field").isEmpty())
+        assertEquals(
+            listOf(SavedTab("https://a.com", "A"), SavedTab("https://b.com", "B")),
+            BrowserStateCodec.decodeTabs("v1\nhttps://a.com|A\r\nhttps://b.com|B\r\n\n"),
+        )
+    }
 }

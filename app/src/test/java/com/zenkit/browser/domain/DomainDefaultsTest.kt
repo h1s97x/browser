@@ -40,4 +40,13 @@ class DomainDefaultsTest {
         assertEquals(BrowserFontSize.entries.size, BrowserFontSize.entries.map { it.percent }.toSet().size)
         assertFalse(BrowserFontSize.entries.any { it.percent < 50 || it.percent > 200 })
     }
+
+    @Test
+    fun allEnumKeysRoundTrip() {
+        assertEquals(ThemeMode.entries.size, ThemeMode.entries.map { it.key }.toSet().size)
+        for (mode in ThemeMode.entries) assertEquals(mode, ThemeMode.fromKey(mode.key))
+        assertEquals(SearchEngine.entries.size, SearchEngine.entries.map { it.key }.toSet().size)
+        for (engine in SearchEngine.entries) assertEquals(engine, SearchEngine.fromKey(engine.key))
+        for (size in BrowserFontSize.entries) assertEquals(size, BrowserFontSize.fromPercent(size.percent))
+    }
 }

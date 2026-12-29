@@ -70,4 +70,27 @@ class BookmarkOpsTest {
         assertEquals(2, BookmarkOps.search(list, "  ").size)
         assertTrue(BookmarkOps.search(list, "zzz").isEmpty())
     }
+
+    @Test
+    fun addTrimsUrlAndFallsBackTitleToUrl() {
+        val list = BookmarkOps.add(emptyList(), "   ", "  https://a.com  ", 100L, ids())
+        assertEquals(Bookmark("id-1", "https://a.com", "https://a.com", 100L), list.single())
+
+        val same = BookmarkOps.add(list, "New", "https://a.com", 200L, ids())
+        assertEquals(1, same.size)
+        assertEquals("id-1", same[0].id)
+        assertEquals(100L, same[0].createdAt)
+        assertEquals("New", same[0].title)
+    }
+
+    @Test
+    fun removeUnknownIdKeepsListAndBlankQueryReturnsAll() {
+        val list = listOf(
+            Bookmark("1", "A", "https://a.com", 1L),
+            Bookmark("2", "B", "https://b.com", 2L),
+        )
+        assertEquals(list, BookmarkOps.remove(list, "zzz"))
+        assertEquals(list, BookmarkOps.search(list, ""))
+        assertFalse(BookmarkOps.contains(list, ""))
+    }
 }

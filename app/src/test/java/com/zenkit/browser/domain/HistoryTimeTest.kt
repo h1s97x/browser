@@ -47,4 +47,18 @@ class HistoryTimeTest {
         assertEquals("今天", HistoryTime.labelFor(utcMillis, nowUtc, zone))
         assertEquals("昨天", HistoryTime.labelFor(utcMillis, nowUtc, ZoneId.of("UTC")))
     }
+
+    @Test
+    fun yesterdayAcrossYearBoundary() {
+        val now = millis(2026, 1, 1, 0, 30)
+        assertEquals("昨天", HistoryTime.labelFor(millis(2025, 12, 31, 23, 30), now, zone))
+        assertEquals("2025年12月30日", HistoryTime.labelFor(millis(2025, 12, 30, 12), now, zone))
+    }
+
+    @Test
+    fun futureDatesAreNotTodayOrYesterday() {
+        val now = millis(2026, 12, 28)
+        assertEquals("12月29日", HistoryTime.labelFor(millis(2026, 12, 29), now, zone))
+        assertEquals("2027年1月1日", HistoryTime.labelFor(millis(2027, 1, 1), now, zone))
+    }
 }

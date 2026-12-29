@@ -40,4 +40,20 @@ class UploadMimeTypesTest {
     fun unknownExtensionsFallBackToAny() {
         assertEquals("*/*" to emptyList(), UploadMimeTypes.resolve(listOf(".unknown", "qwerty")))
     }
+
+    @Test
+    fun duplicateMimeAndExtensionCollapseToSingleType() {
+        assertEquals("image/png" to emptyList(), UploadMimeTypes.resolve(listOf("image/png", ".PNG")))
+        assertEquals("application/pdf" to emptyList(), UploadMimeTypes.resolve(listOf("  ", ".pdf", "qwerty")))
+        assertEquals("*/*" to emptyList(), UploadMimeTypes.resolve(listOf(".", "file.png", "   ")))
+    }
+
+    @Test
+    fun wildcardSubtypeAloneIsKeptAsIs() {
+        assertEquals("image/*" to emptyList(), UploadMimeTypes.resolve(listOf(" image/* ")))
+        assertEquals(
+            "*/*" to listOf("video/mp4", "audio/mpeg"),
+            UploadMimeTypes.resolve(listOf(".mp4", ".mp3")),
+        )
+    }
 }

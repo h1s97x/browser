@@ -543,6 +543,66 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun blockedSchemeShortUrlIsNotTruncated() = runTest {
+        val f = Fixture()
+        f.vm.onBlockedScheme(f.tabId, "intent://short")
+        assertEquals("不支持打开该类型的链接：intent://short", f.vm.messages.first())
+    }
+
+    @Test
+    fun callbacksForUnknownTabAreIgnored() {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.com")
+        val before = f.vm.uiState.value
+        val listener = f.web.listener!!
+
+        listener.onPageStarted("ghost", "https://ghost.com")
+        listener.onProgressChanged("ghost", 40)
+        listener.onReceivedTitle("ghost", "幽灵")
+        listener.onPageFinished("ghost", "https://ghost.com", true, true)
+        listener.onMainFrameError("ghost", "https://ghost.com", "失败")
+        listener.onFindResult("ghost", 1, 2)
+
+        assertEquals(before.tabs, f.vm.uiState.value.tabs)
+        assertTrue(f.vm.uiState.value.history.isEmpty())
+    }
+
+    @Test
+    fun pageStartedWithAboutBlankKeepsUrlAndTitleIsTrimmed() {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.com")
+        val tabId = f.tabId
+        val listener = f.web.listener!!
+
+        listener.onPageStarted(tabId, "about:blank")
+        assertEquals("https://a.com", f.vm.uiState.value.currentTab!!.url)
+        assertTrue(f.vm.uiState.value.currentTab!!.isLoading)
+
+        listener.onReceivedTitle(tabId, "   ")
+        assertEquals("", f.vm.uiState.value.currentTab!!.title)
+        listener.onReceivedTitle(tabId, "  标题  ")
+        assertEquals("标题", f.vm.uiState.value.currentTab!!.title)
+
+        listener.onProgressChanged(tabId, -5)
+        assertEquals(0, f.vm.uiState.value.currentTab!!.progress)
+    }
+
+    @Test
+    fun reloadIgnoresHomeTabWhileStopLoadingStillDelegates() {
+        val f = Fixture()
+        f.vm.reload()
+        assertTrue(f.web.reloaded.isEmpty())
+        assertFalse(f.vm.uiState.value.currentTab!!.isLoading)
+
+        f.vm.stopLoading()
+        assertEquals(listOf(f.tabId), f.web.stopped)
+
+        // 关闭不存在的标签安全返回
+        f.vm.closeTab("missing")
+        assertEquals(1, f.vm.uiState.value.tabs.size)
+    }
+
+    @Test
     fun navigationControlsDelegateToController() {
         val f = Fixture()
         val tabId = f.tabId
