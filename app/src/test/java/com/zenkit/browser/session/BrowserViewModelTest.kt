@@ -8,7 +8,9 @@ import com.zenkit.browser.domain.Bookmark
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.DefaultShortcuts
+import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadItem
+import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
@@ -484,6 +486,32 @@ class BrowserViewModelTest {
         assertEquals(listOf(7L), f.downloads.removed)
         assertTrue(f.vm.uiState.value.downloads.isEmpty())
         assertEquals("已移除下载记录", f.vm.messages.first())
+    }
+
+    @Test
+    fun downloadCompletionEmitsMessageAndRefreshesList() = runTest {
+        val f = Fixture()
+        assertNotNull(f.downloads.onFinished)
+        f.vm.onDownloadRequested(f.tabId, "https://example.com/file.zip", null, null, null)
+        assertEquals("已添加到下载列表", f.vm.messages.first())
+
+        val callback = f.downloads.onFinished ?: error("ViewModel 应注册下载结束监听")
+        f.downloads.items.clear()
+        f.downloads.items += DownloadItem(
+            100L,
+            "file.zip",
+            "https://example.com/file.zip",
+            DownloadStatus.SUCCESSFUL.systemValue,
+            10,
+            10,
+            "content://downloads/100",
+        )
+        callback(DownloadFinished(100L, "file.zip", successful = true))
+        assertEquals("下载完成：file.zip", f.vm.messages.first())
+        assertEquals(listOf(100L), f.vm.uiState.value.downloads.map { it.id })
+
+        callback(DownloadFinished(101L, "", successful = false))
+        assertEquals("下载失败：文件", f.vm.messages.first())
     }
 
     @Test
@@ -1008,6 +1036,11 @@ private class FakeDownloader : Downloader {
     val removed = mutableListOf<Long>()
     val opened = mutableListOf<Long>()
     var openResult = true
+    var onFinished: ((DownloadFinished) -> Unit)? = null
+
+    override fun setOnDownloadFinished(listener: ((DownloadFinished) -> Unit)?) {
+        onFinished = listener
+    }
 
     override fun enqueue(
         url: String,

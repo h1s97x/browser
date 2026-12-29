@@ -2,12 +2,16 @@ package com.zenkit.browser.data
 
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
+import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.DownloadUrls
@@ -31,6 +35,9 @@ interface Downloader {
 
     /** 用系统查看器打开已完成的文件，返回是否成功发起。 */
     fun open(id: Long): Boolean
+
+    /** 本应用发起的下载结束（成功或失败）时回调；传 null 取消监听。 */
+    fun setOnDownloadFinished(listener: ((DownloadFinished) -> Unit)?) = Unit
 }
 
 /**
@@ -42,6 +49,53 @@ class SystemDownloader(context: Context) : Downloader {
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private val tracker = appContext.getSharedPreferences("browser_downloads", Context.MODE_PRIVATE)
+    private var finishListener: ((DownloadFinished) -> Unit)? = null
+
+    /** 应用级单例随进程存活，只注册一次，不注销。 */
+    private val completeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val listener = finishListener ?: return
+            notifyFinished(listener, intent)
+        }
+    }
+
+    init {
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(completeReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                appContext.registerReceiver(completeReceiver, filter)
+            }
+        } catch (_: Exception) {
+            // 注册失败只会失去应用内完成提示，不影响系统下载与系统通知
+        }
+    }
+
+    override fun setOnDownloadFinished(listener: ((DownloadFinished) -> Unit)?) {
+        finishListener = listener
+    }
+
+    /** 只对本应用入队过的下载回调，读取文件名与最终状态后交给监听者。 */
+    private fun notifyFinished(listener: (DownloadFinished) -> Unit, intent: Intent) {
+        val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+        if (id <= 0L || id !in trackedIds()) return
+        val cursor = try {
+            manager.query(DownloadManager.Query().setFilterById(id))
+        } catch (_: Exception) {
+            return
+        }
+        var fileName = ""
+        var successful = false
+        cursor.use { c ->
+            if (!c.moveToFirst()) return
+            fileName = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+            val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            successful = status == DownloadManager.STATUS_SUCCESSFUL
+        }
+        listener(DownloadFinished(id = id, fileName = fileName, successful = successful))
+    }
 
     override fun enqueue(
         url: String,

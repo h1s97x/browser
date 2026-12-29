@@ -37,6 +37,13 @@ data class DownloadItem(
         }
 }
 
+/** 下载结束通知：系统下载 ID、文件名与是否成功，用于在应用内提示。 */
+data class DownloadFinished(
+    val id: Long,
+    val fileName: String,
+    val successful: Boolean,
+)
+
 /** 判断链接能否交给系统 DownloadManager 下载。 */
 object DownloadUrls {
     fun isSupported(url: String?): Boolean {

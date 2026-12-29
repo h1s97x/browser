@@ -11,6 +11,7 @@ import com.zenkit.browser.data.Downloader
 import com.zenkit.browser.domain.AddressResolver
 import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserFontSize
+import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadUrls
 import com.zenkit.browser.domain.HistoryOps
 import com.zenkit.browser.domain.SavedTab
@@ -68,6 +69,7 @@ class BrowserViewModel(
 
     init {
         webController.listener = this
+        downloader.setOnDownloadFinished { finished -> onDownloadFinished(finished) }
         store.state
             .onEach { snapshot -> applySnapshot(snapshot) }
             .launchIn(viewModelScope)
@@ -640,6 +642,13 @@ class BrowserViewModel(
         }
     }
 
+    /** 系统 DownloadManager 回调下载结束：刷新下载列表并在应用内提示成功或失败。 */
+    private fun onDownloadFinished(finished: DownloadFinished) {
+        refreshDownloads()
+        val name = finished.fileName.ifBlank { "文件" }
+        emitMessage(if (finished.successful) "下载完成：$name" else "下载失败：$name")
+    }
+
     // ---------- 生命周期 ----------
 
     private fun emitMessage(text: String) {
@@ -670,6 +679,7 @@ class BrowserViewModel(
     override fun onCleared() {
         webController.listener = null
         webController.destroyAll()
+        downloader.setOnDownloadFinished(null)
         super.onCleared()
     }
 
