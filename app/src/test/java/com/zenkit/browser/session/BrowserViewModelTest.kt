@@ -21,8 +21,8 @@ import com.zenkit.browser.web.BrowserWebListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -448,7 +448,7 @@ class BrowserViewModelTest {
     @Test
     fun shortcutsMaxLimitShowsMessage() = runTest {
         val f = Fixture()
-        repeat(ShortcutLimitExtra) { f.vm.addShortcut("S$it", "https://s$it.example.com") }
+        repeat(SHORTCUT_LIMIT_EXTRA) { f.vm.addShortcut("S$it", "https://s$it.example.com") }
         f.vm.addShortcut("Overflow", "https://overflow.example.com")
         val lastMessage = drainLastMessage(f)
         assertEquals("最多只能添加 24 个快捷入口", lastMessage)
@@ -997,13 +997,13 @@ class BrowserViewModelTest {
 
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
-        repeat(ShortcutLimitExtra + 1) { last = f.vm.messages.first() }
+        repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }
         return last
     }
 
     private companion object {
         // 默认快捷入口 8 个，上限 24 个 → 还能新增 16 个
-        const val ShortcutLimitExtra = 16
+        const val SHORTCUT_LIMIT_EXTRA = 16
     }
 }
 

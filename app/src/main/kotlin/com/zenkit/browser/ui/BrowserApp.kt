@@ -129,13 +129,17 @@ fun BrowserApp(
                     if (targetState != BrowserRoute.MAIN) {
                         // 子页自右推入，主界面轻微左移淡出
                         (slideInHorizontally(slideInSpec) { it / 4 } + fadeIn(enterSpec)) togetherWith
-                            (slideOutHorizontally(slideOutSpec) { -it / 12 } +
-                                fadeOut(tween(BrowserMotion.FAST_MS)))
+                            (
+                                slideOutHorizontally(slideOutSpec) { -it / 12 } +
+                                    fadeOut(tween(BrowserMotion.FAST_MS))
+                                )
                     } else {
                         // 返回主界面：子页向右滑出，主界面自左淡入
                         (slideInHorizontally(slideInSpec) { -it / 12 } + fadeIn(enterSpec)) togetherWith
-                            (slideOutHorizontally(slideOutSpec) { it / 4 } +
-                                fadeOut(tween(BrowserMotion.FAST_MS)))
+                            (
+                                slideOutHorizontally(slideOutSpec) { it / 4 } +
+                                    fadeOut(tween(BrowserMotion.FAST_MS))
+                                )
                     }
                 },
                 label = "browserRoute",

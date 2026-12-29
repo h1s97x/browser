@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.ui.components.BrowserClickableCard
@@ -68,6 +67,7 @@ import com.zenkit.browser.ui.components.rememberBrowserHaptics
 import com.zenkit.browser.ui.theme.BrowserDesign
 import com.zenkit.browser.ui.theme.BrowserPillShape
 import com.zenkit.browser.ui.theme.BrowserSmallShape
+import kotlin.math.roundToInt
 
 /** 内置离线说明页（assets/about.html），断网时也能验证 WebView 加载与 JS。 */
 const val ABOUT_PAGE_URL = "file:///android_asset/about.html"
