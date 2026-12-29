@@ -683,6 +683,35 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun closingCurrentRestoredTabLoadsNewlyCurrentPendingTab() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                tabs = listOf(
+                    SavedTab(url = "https://a.com", title = "A"),
+                    SavedTab(url = "https://b.com", title = "B"),
+                    SavedTab(url = "https://c.com", title = "C"),
+                ),
+                currentTabIndex = 0,
+            ),
+        )
+        assertEquals("id-2", f.vm.uiState.value.currentTabId)
+        assertEquals(listOf("id-2" to "https://a.com"), f.web.loadedUrls)
+
+        // 关闭非当前标签不会触发加载
+        f.vm.closeTab("id-4")
+        assertEquals("id-2", f.vm.uiState.value.currentTabId)
+        assertEquals(listOf("id-2" to "https://a.com"), f.web.loadedUrls)
+
+        // 关闭当前标签后选中的是快照恢复但未加载的标签，应立即加载而不是空白页
+        f.vm.closeTab("id-2")
+        assertEquals("id-3", f.vm.uiState.value.currentTabId)
+        assertEquals(listOf("id-2" to "https://a.com", "id-3" to "https://b.com"), f.web.loadedUrls)
+        assertTrue(f.vm.uiState.value.currentTab!!.isLoading)
+        assertEquals(listOf(SavedTab("https://b.com", "B")), f.store.current.tabs)
+    }
+
+    @Test
     fun tabsPersistOnNavigationTitleFinishSwitchAndClose() {
         val f = Fixture()
         val firstId = f.tabId

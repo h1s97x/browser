@@ -460,6 +460,11 @@ class BrowserViewModel(
             state.currentTabId
         }
         _uiState.update { it.copy(tabs = remaining, currentTabId = newCurrentId) }
+        // 关闭当前标签后切到的新标签若是快照恢复、尚未加载的标签，立即加载，避免空白页
+        if (pendingTabLoads.remove(newCurrentId)) {
+            val next = remaining.firstOrNull { it.id == newCurrentId }
+            if (next != null && !next.isHome) loadInTab(newCurrentId, next.url)
+        }
         persistTabs()
     }
 
