@@ -1,6 +1,11 @@
 package com.zenkit.browser.ui.screen
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,12 +27,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,14 +47,20 @@ import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.ui.components.BrowserCard
+import com.zenkit.browser.ui.components.BrowserHaptic
+import com.zenkit.browser.ui.components.BrowserMotion
 import com.zenkit.browser.ui.components.GlobeGlyph
 import com.zenkit.browser.ui.components.PageHeader
+import com.zenkit.browser.ui.components.Reveal
 import com.zenkit.browser.ui.components.SectionLabel
 import com.zenkit.browser.ui.components.SegmentedControl
 import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.components.TextInputDialog
+import com.zenkit.browser.ui.components.clickableWithFeedback
+import com.zenkit.browser.ui.components.rememberBrowserHaptics
 import com.zenkit.browser.ui.labelRes
 import com.zenkit.browser.ui.theme.BrowserDesign
+import com.zenkit.browser.ui.theme.BrowserPillShape
 import com.zenkit.browser.ui.theme.BrowserSmallShape
 
 /** 设置页：主页、搜索引擎、网页字号、深色模式、无痕模式与关于信息。 */
@@ -63,6 +77,7 @@ fun SettingsScreen(
     onSetIncognito: (Boolean) -> Unit,
 ) {
     val palette = BrowserDesign.palette
+    val haptic = rememberBrowserHaptics()
     var showHomepageDialog by rememberSaveable { mutableStateOf(false) }
 
     SubPageContainer {
@@ -77,71 +92,40 @@ fun SettingsScreen(
             // ---------- 浏览 ----------
             item { SectionLabel(stringResource(R.string.settings_section_browsing)) }
             item {
-                BrowserCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_homepage_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = settings.homepage.ifBlank {
-                                    stringResource(R.string.settings_homepage_builtin)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.mutedText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        TextButton(onClick = { showHomepageDialog = true }) {
-                            Text(text = stringResource(R.string.settings_homepage_change))
-                        }
-                    }
-                    CardDivider()
-                    SettingTitle(
-                        title = stringResource(R.string.settings_search_engine_title),
-                        description = stringResource(R.string.settings_search_engine_desc),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    val engines = SearchEngine.entries
-                    SegmentedControl(
-                        options = engines.map { stringResource(it.labelRes()) },
-                        selectedIndex = engines.indexOf(settings.searchEngine).coerceAtLeast(0),
-                        onSelect = { onSetSearchEngine(engines[it]) },
-                    )
-                    CardDivider()
-                    SettingTitle(
-                        title = stringResource(R.string.settings_font_size_title),
-                        description = stringResource(R.string.settings_font_size_desc),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    val sizes = BrowserFontSize.entries
-                    val currentIndex = sizes.indexOfFirst { it.percent == settings.fontScalePercent }
-                        .let { if (it < 0) sizes.indexOf(BrowserFontSize.NORMAL) else it }
-                    SegmentedControl(
-                        options = sizes.map { stringResource(it.labelRes()) },
-                        selectedIndex = currentIndex,
-                        onSelect = { onSetFontSize(sizes[it]) },
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(BrowserSmallShape)
-                            .background(palette.innerTile)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        val scale = settings.fontScalePercent / 100f
-                        Text(
-                            text = stringResource(R.string.settings_font_size_preview),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = (14f * scale).sp,
-                                lineHeight = (20f * scale).sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                Reveal(delayMs = BrowserMotion.staggerDelayMs(0)) {
+                    BrowserCard(modifier = Modifier.fillMaxWidth()) {
+                        HomepageRow(
+                            homepage = settings.homepage,
+                            onClick = { showHomepageDialog = true },
                         )
+                        CardDivider()
+                        SettingTitle(
+                            title = stringResource(R.string.settings_search_engine_title),
+                            description = stringResource(R.string.settings_search_engine_desc),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val engines = SearchEngine.entries
+                        SegmentedControl(
+                            options = engines.map { stringResource(it.labelRes()) },
+                            selectedIndex = engines.indexOf(settings.searchEngine).coerceAtLeast(0),
+                            onSelect = { onSetSearchEngine(engines[it]) },
+                        )
+                        CardDivider()
+                        SettingTitle(
+                            title = stringResource(R.string.settings_font_size_title),
+                            description = stringResource(R.string.settings_font_size_desc),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val sizes = BrowserFontSize.entries
+                        val currentIndex = sizes.indexOfFirst { it.percent == settings.fontScalePercent }
+                            .let { if (it < 0) sizes.indexOf(BrowserFontSize.NORMAL) else it }
+                        SegmentedControl(
+                            options = sizes.map { stringResource(it.labelRes()) },
+                            selectedIndex = currentIndex,
+                            onSelect = { onSetFontSize(sizes[it]) },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FontPreview(percent = settings.fontScalePercent)
                     }
                 }
             }
@@ -150,18 +134,20 @@ fun SettingsScreen(
             item { Spacer(Modifier.height(16.dp)) }
             item { SectionLabel(stringResource(R.string.settings_section_appearance)) }
             item {
-                BrowserCard(modifier = Modifier.fillMaxWidth()) {
-                    SettingTitle(
-                        title = stringResource(R.string.settings_theme_title),
-                        description = stringResource(R.string.settings_theme_desc),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    val modes = ThemeMode.entries
-                    SegmentedControl(
-                        options = modes.map { stringResource(it.labelRes()) },
-                        selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
-                        onSelect = { onSetThemeMode(modes[it]) },
-                    )
+                Reveal(delayMs = BrowserMotion.staggerDelayMs(2)) {
+                    BrowserCard(modifier = Modifier.fillMaxWidth()) {
+                        SettingTitle(
+                            title = stringResource(R.string.settings_theme_title),
+                            description = stringResource(R.string.settings_theme_desc),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val modes = ThemeMode.entries
+                        SegmentedControl(
+                            options = modes.map { stringResource(it.labelRes()) },
+                            selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
+                            onSelect = { onSetThemeMode(modes[it]) },
+                        )
+                    }
                 }
             }
 
@@ -169,23 +155,28 @@ fun SettingsScreen(
             item { Spacer(Modifier.height(16.dp)) }
             item { SectionLabel(stringResource(R.string.settings_section_privacy)) }
             item {
-                BrowserCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            SettingTitle(
-                                title = stringResource(R.string.settings_incognito_title),
-                                description = stringResource(R.string.settings_incognito_desc),
+                Reveal(delayMs = BrowserMotion.staggerDelayMs(4)) {
+                    BrowserCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                SettingTitle(
+                                    title = stringResource(R.string.settings_incognito_title),
+                                    description = stringResource(R.string.settings_incognito_desc),
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Switch(
+                                checked = incognito,
+                                onCheckedChange = { enabled ->
+                                    haptic(if (enabled) BrowserHaptic.CONFIRM else BrowserHaptic.TICK)
+                                    onSetIncognito(enabled)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                ),
                             )
                         }
-                        Spacer(Modifier.size(12.dp))
-                        Switch(
-                            checked = incognito,
-                            onCheckedChange = onSetIncognito,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
                     }
                 }
             }
@@ -194,40 +185,40 @@ fun SettingsScreen(
             item { Spacer(Modifier.height(16.dp)) }
             item { SectionLabel(stringResource(R.string.settings_section_about)) }
             item {
-                BrowserCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            GlobeGlyph(
-                                Modifier.size(22.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
+                Reveal(delayMs = BrowserMotion.staggerDelayMs(6)) {
+                    BrowserCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(palette.badgeStart, palette.badgeEnd)))
+                                    .border(1.dp, palette.hairline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                GlobeGlyph(Modifier.size(22.dp), tint = palette.accent)
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_version, versionName),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.mutedText,
+                                )
+                            }
                         }
-                        Spacer(Modifier.size(12.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_version, versionName),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.mutedText,
-                            )
-                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.settings_about_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.mutedText,
+                        )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.settings_about_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.mutedText,
-                    )
                 }
             }
         }
@@ -259,6 +250,84 @@ fun SettingsScreen(
             } else {
                 null
             },
+        )
+    }
+}
+
+@Composable
+private fun HomepageRow(homepage: String, onClick: () -> Unit) {
+    val palette = BrowserDesign.palette
+    val label = stringResource(R.string.settings_homepage_title)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(BrowserSmallShape)
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.985f,
+                haptic = BrowserHaptic.CLICK,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
+            )
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = homepage.ifBlank { stringResource(R.string.settings_homepage_builtin) },
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.size(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(BrowserPillShape)
+                .background(palette.accentSoft)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_homepage_change),
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.onAccentSoft,
+            )
+        }
+    }
+}
+
+/** 字号预览：字号随选择平滑变化。 */
+@Composable
+private fun FontPreview(percent: Int) {
+    val palette = BrowserDesign.palette
+    val previewScale by animateFloatAsState(
+        targetValue = percent / 100f,
+        animationSpec = tween(durationMillis = BrowserMotion.MEDIUM_MS, easing = FastOutSlowInEasing),
+        label = "fontPreviewScale",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(BrowserSmallShape)
+            .background(palette.innerTile)
+            .border(1.dp, palette.hairline, BrowserSmallShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_font_size_preview),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = (14f * previewScale).sp,
+                lineHeight = (20f * previewScale).sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

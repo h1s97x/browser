@@ -2,7 +2,7 @@ package com.zenkit.browser.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,30 +28,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.HistoryOps
 import com.zenkit.browser.domain.HistoryTime
+import com.zenkit.browser.ui.components.BrowserHaptic
+import com.zenkit.browser.ui.components.BrowserMotion
+import com.zenkit.browser.ui.components.BrowserSkeletonList
 import com.zenkit.browser.ui.components.CircleIconButton
 import com.zenkit.browser.ui.components.ConfirmDialog
 import com.zenkit.browser.ui.components.EmptyState
 import com.zenkit.browser.ui.components.HistoryGlyph
 import com.zenkit.browser.ui.components.PageHeader
+import com.zenkit.browser.ui.components.Reveal
 import com.zenkit.browser.ui.components.SearchField
 import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.components.TrashGlyph
+import com.zenkit.browser.ui.components.clickableWithFeedback
 import com.zenkit.browser.ui.theme.BrowserCardShape
 import com.zenkit.browser.ui.theme.BrowserDesign
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** 历史记录页：按天分组、本地搜索、单条删除、清空（带确认）。 */
+/** 历史记录页：按天分组、本地搜索、单条删除、清空（带确认）；加载中显示流光骨架。 */
 @Composable
 fun HistoryScreen(
     history: List<HistoryEntry>,
+    loading: Boolean,
     onOpen: (String) -> Unit,
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
@@ -92,6 +99,8 @@ fun HistoryScreen(
         Spacer(Modifier.size(12.dp))
 
         when {
+            history.isEmpty() && loading -> BrowserSkeletonList()
+
             history.isEmpty() -> EmptyState(
                 title = stringResource(R.string.history_empty_title),
                 description = stringResource(R.string.history_empty_desc),
@@ -107,6 +116,7 @@ fun HistoryScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             ) {
+                var rowIndex = 0
                 groups.forEach { (label, entries) ->
                     item(key = "header-$label") {
                         Text(
@@ -116,12 +126,18 @@ fun HistoryScreen(
                             modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 8.dp),
                         )
                     }
-                    items(entries, key = { it.id }) { entry ->
-                        HistoryRow(
-                            entry = entry,
-                            onOpen = { onOpen(entry.url) },
-                            onRemove = { onRemove(entry.id) },
-                        )
+                    itemsIndexed(entries, key = { _, it -> it.id }) { _, entry ->
+                        Reveal(
+                            delayMs = BrowserMotion.staggerDelayMs(rowIndex),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            HistoryRow(
+                                entry = entry,
+                                onOpen = { onOpen(entry.url) },
+                                onRemove = { onRemove(entry.id) },
+                            )
+                        }
+                        rowIndex += 1
                         Spacer(Modifier.size(8.dp))
                     }
                 }
@@ -156,13 +172,21 @@ private fun HistoryRow(
 ) {
     val palette = BrowserDesign.palette
     val time = remember(entry.visitedAt) { formatVisitTime(entry.visitedAt) }
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(BrowserCardShape)
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.985f,
+                haptic = BrowserHaptic.CLICK,
+                role = Role.Button,
+                onClickLabel = entry.title,
+                onClick = onOpen,
+            )
             .background(palette.card)
             .border(1.dp, palette.cardBorder, BrowserCardShape)
-            .clickable(onClickLabel = entry.title, onClick = onOpen)
             .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

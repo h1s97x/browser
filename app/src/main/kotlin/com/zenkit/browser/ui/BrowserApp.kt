@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -38,12 +41,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.browser.BuildConfig
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.session.BrowserViewModel
+import com.zenkit.browser.ui.components.BrowserMotion
 import com.zenkit.browser.ui.screen.BookmarksScreen
 import com.zenkit.browser.ui.screen.DownloadsScreen
 import com.zenkit.browser.ui.screen.HistoryScreen
 import com.zenkit.browser.ui.screen.MainBrowserScreen
 import com.zenkit.browser.ui.screen.SettingsScreen
-import com.zenkit.browser.ui.theme.BrowserPillShape
+import com.zenkit.browser.ui.theme.BrowserDesign
 import com.zenkit.browser.ui.theme.BrowserTheme
 import com.zenkit.browser.web.BrowserWebController
 import kotlinx.coroutines.launch
@@ -105,14 +109,30 @@ fun BrowserApp(
     }
 
     BrowserTheme(darkTheme = darkTheme) {
+        val palette = BrowserDesign.palette
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
+                    val enterSpec = tween<Float>(BrowserMotion.MEDIUM_MS, easing = FastOutSlowInEasing)
+                    val slideInSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        BrowserMotion.MEDIUM_MS,
+                        easing = FastOutSlowInEasing,
+                    )
+                    val slideOutSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        BrowserMotion.MEDIUM_MS,
+                        easing = FastOutSlowInEasing,
+                    )
                     if (targetState != BrowserRoute.MAIN) {
-                        (slideInHorizontally { it / 6 } + fadeIn()) togetherWith fadeOut()
+                        // 子页自右推入，主界面轻微左移淡出
+                        (slideInHorizontally(slideInSpec) { it / 4 } + fadeIn(enterSpec)) togetherWith
+                            (slideOutHorizontally(slideOutSpec) { -it / 12 } +
+                                fadeOut(tween(BrowserMotion.FAST_MS)))
                     } else {
-                        fadeIn() togetherWith (slideOutHorizontally { it / 6 } + fadeOut())
+                        // 返回主界面：子页向右滑出，主界面自左淡入
+                        (slideInHorizontally(slideInSpec) { -it / 12 } + fadeIn(enterSpec)) togetherWith
+                            (slideOutHorizontally(slideOutSpec) { it / 4 } +
+                                fadeOut(tween(BrowserMotion.FAST_MS)))
                     }
                 },
                 label = "browserRoute",
@@ -130,6 +150,7 @@ fun BrowserApp(
 
                     BrowserRoute.BOOKMARKS -> BookmarksScreen(
                         bookmarks = state.bookmarks,
+                        loading = !state.loaded,
                         onOpen = { url ->
                             route = BrowserRoute.MAIN
                             viewModel.navigateCurrentTab(url)
@@ -140,6 +161,7 @@ fun BrowserApp(
 
                     BrowserRoute.HISTORY -> HistoryScreen(
                         history = state.history,
+                        loading = !state.loaded,
                         onOpen = { url ->
                             route = BrowserRoute.MAIN
                             viewModel.navigateCurrentTab(url)
@@ -151,6 +173,7 @@ fun BrowserApp(
 
                     BrowserRoute.DOWNLOADS -> DownloadsScreen(
                         downloads = state.downloads,
+                        loading = !state.downloadsLoaded,
                         onRefresh = { viewModel.refreshDownloads() },
                         onOpen = { id -> viewModel.openDownload(id) },
                         onRemove = { id -> viewModel.removeDownload(id) },
@@ -184,9 +207,17 @@ fun BrowserApp(
             ) { data ->
                 Snackbar(
                     snackbarData = data,
-                    shape = BrowserPillShape,
-                    containerColor = MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = if (palette.isDark) {
+                        palette.innerTile
+                    } else {
+                        MaterialTheme.colorScheme.inverseSurface
+                    },
+                    contentColor = if (palette.isDark) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.inverseOnSurface
+                    },
                 )
             }
         }

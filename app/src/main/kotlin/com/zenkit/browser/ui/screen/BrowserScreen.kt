@@ -1,19 +1,23 @@
 package com.zenkit.browser.ui.screen
 
+import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -26,14 +30,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,7 +49,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,20 +60,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import android.widget.FrameLayout
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.AddressResolver
 import com.zenkit.browser.session.BrowserError
@@ -77,6 +82,8 @@ import com.zenkit.browser.session.BrowserUiState
 import com.zenkit.browser.session.BrowserViewModel
 import com.zenkit.browser.ui.components.BackGlyph
 import com.zenkit.browser.ui.components.BookmarkGlyph
+import com.zenkit.browser.ui.components.BrowserHaptic
+import com.zenkit.browser.ui.components.BrowserMotion
 import com.zenkit.browser.ui.components.CircleIconButton
 import com.zenkit.browser.ui.components.CloseGlyph
 import com.zenkit.browser.ui.components.DownloadGlyph
@@ -88,21 +95,28 @@ import com.zenkit.browser.ui.components.IncognitoGlyph
 import com.zenkit.browser.ui.components.MenuGlyph
 import com.zenkit.browser.ui.components.PlusGlyph
 import com.zenkit.browser.ui.components.RefreshGlyph
+import com.zenkit.browser.ui.components.Reveal
 import com.zenkit.browser.ui.components.SearchGlyph
 import com.zenkit.browser.ui.components.SettingsGlyph
 import com.zenkit.browser.ui.components.StarGlyph
 import com.zenkit.browser.ui.components.StopGlyph
 import com.zenkit.browser.ui.components.TabsGlyph
 import com.zenkit.browser.ui.components.WarningGlyph
+import com.zenkit.browser.ui.components.clickableWithFeedback
+import com.zenkit.browser.ui.components.rememberBrowserHaptics
+import com.zenkit.browser.ui.components.rememberShimmerBrush
 import com.zenkit.browser.ui.theme.BrowserCardShape
 import com.zenkit.browser.ui.theme.BrowserDesign
+import com.zenkit.browser.ui.theme.BrowserMenuShape
 import com.zenkit.browser.ui.theme.BrowserPillShape
+import com.zenkit.browser.ui.theme.BrowserRowShape
+import com.zenkit.browser.ui.theme.BrowserSheetShape
 import com.zenkit.browser.ui.theme.BrowserSmallShape
 import com.zenkit.browser.web.BrowserWebController
 
 /**
  * 浏览器主界面：地址栏 + 菜单、可选的网页进度与无痕横幅、
- * 主页 / WebView 内容区、底部工具栏，以及标签页底部弹层。
+ * 主页 / WebView 内容区（含首次加载骨架）、底部工具栏，以及标签页底部弹层。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,7 +133,12 @@ fun MainBrowserScreen(
     val focusManager = LocalFocusManager.current
     val tab = state.currentTab
     val loading = tab?.isLoading == true
-    val progressValue = ((tab?.progress ?: 0).coerceIn(0, 100)) / 100f
+    val rawProgress = ((tab?.progress ?: 0).coerceIn(0, 100)) / 100f
+    val progressValue by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = BrowserMotion.FAST_MS),
+        label = "pageProgress",
+    )
 
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var tabsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -174,7 +193,7 @@ fun MainBrowserScreen(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
                         containerColor = palette.card,
-                        shape = BrowserCardShape,
+                        shape = BrowserMenuShape,
                     ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.menu_bookmarks)) },
@@ -259,21 +278,14 @@ fun MainBrowserScreen(
                     .fillMaxWidth()
                     .height(2.dp),
             ) {
-                if (loading) {
-                    LinearProgressIndicator(
-                        progress = { progressValue },
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = Color.Transparent,
-                    )
-                }
+                LoadingProgressBar(visible = loading, progress = progressValue)
             }
 
             // ---------- 无痕横幅 ----------
             AnimatedVisibility(
                 visible = state.incognito,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+                enter = fadeIn() + expandVertically(animationSpec = BrowserMotion.spatialSpring()),
+                exit = fadeOut() + shrinkVertically(animationSpec = BrowserMotion.spatialSpring()),
             ) {
                 Row(
                     modifier = Modifier
@@ -281,6 +293,7 @@ fun MainBrowserScreen(
                         .padding(start = 12.dp, end = 12.dp, top = 6.dp)
                         .clip(BrowserPillShape)
                         .background(palette.incognitoContainer)
+                        .border(1.dp, palette.hairline, BrowserPillShape)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -323,6 +336,8 @@ fun MainBrowserScreen(
                                 update = { container -> webController.attachTo(current.id, container) },
                             )
                         }
+                        // 首次加载 / 新导航尚未出内容时的骨架占位，进度超过阈值后淡出露出网页
+                        PageLoadingOverlay(visible = current.isLoading && current.progress < 30)
                         val error = current.error
                         if (error != null) {
                             ErrorOverlay(
@@ -341,8 +356,8 @@ fun MainBrowserScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .clip(BrowserCardShape)
-                    .background(palette.card)
-                    .border(1.dp, palette.cardBorder, BrowserCardShape)
+                    .background(palette.navContainer)
+                    .border(1.dp, palette.navBorder, BrowserCardShape)
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -388,65 +403,167 @@ fun MainBrowserScreen(
 
     // ---------- 标签页底部弹层 ----------
     if (tabsSheetOpen) {
+        val sheetHaptics = rememberBrowserHaptics()
         ModalBottomSheet(
             onDismissRequest = { tabsSheetOpen = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = palette.card,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = BrowserSheetShape,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 12.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(BrowserPillShape)
+                        .background(palette.innerTile),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = stringResource(R.string.tabs_title, state.tabs.size),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(
+                    Button(
                         onClick = {
+                            sheetHaptics(BrowserHaptic.CLICK)
                             focusManager.clearFocus()
                             viewModel.newTab()
                             tabsSheetOpen = false
                         },
+                        shape = BrowserPillShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            PlusGlyph(Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.size(6.dp))
-                            Text(
-                                text = stringResource(R.string.tabs_new),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        PlusGlyph(Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            text = stringResource(R.string.tabs_new),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(state.tabs, key = { it.id }) { item ->
-                        TabRowItem(
-                            tab = item,
-                            selected = item.id == state.currentTabId,
-                            onSelect = {
-                                focusManager.clearFocus()
-                                viewModel.switchTab(item.id)
-                                tabsSheetOpen = false
-                            },
-                            onClose = { viewModel.closeTab(item.id) },
-                        )
+                    itemsIndexed(state.tabs, key = { _, it -> it.id }) { index, item ->
+                        Reveal(delayMs = BrowserMotion.staggerDelayMs(index)) {
+                            TabRowItem(
+                                tab = item,
+                                selected = item.id == state.currentTabId,
+                                onSelect = {
+                                    focusManager.clearFocus()
+                                    viewModel.switchTab(item.id)
+                                    tabsSheetOpen = false
+                                },
+                                onClose = { viewModel.closeTab(item.id) },
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/** 顶部 2dp 网页加载进度条，按当前进度平滑推进，加载结束时淡出。 */
+@Composable
+private fun LoadingProgressBar(visible: Boolean, progress: Float) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(BrowserMotion.FAST_MS)),
+        exit = fadeOut(tween(BrowserMotion.MEDIUM_MS)),
+    ) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = Color.Transparent,
+        )
+    }
+}
+
+/** 网页首次加载骨架层：进度超过阈值后淡出露出 WebView。 */
+@Composable
+private fun PageLoadingOverlay(visible: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(BrowserMotion.MEDIUM_MS)),
+        exit = fadeOut(tween(BrowserMotion.MEDIUM_MS)),
+    ) {
+        LoadingPlaceholder(modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** 网页加载骨架：卡片轮廓 + 标题 / 段落流光条 + 加载指示。 */
+@Composable
+private fun LoadingPlaceholder(modifier: Modifier = Modifier) {
+    val palette = BrowserDesign.palette
+    val brush = rememberShimmerBrush()
+    Column(
+        modifier = modifier
+            .background(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom)))
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(BrowserCardShape)
+                .background(palette.card)
+                .border(1.dp, palette.cardBorder, BrowserCardShape)
+                .padding(18.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.62f)
+                    .height(20.dp)
+                    .background(brush, RoundedCornerShape(7.dp)),
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.4f)
+                    .height(12.dp)
+                    .background(brush, RoundedCornerShape(6.dp)),
+            )
+            Spacer(Modifier.height(20.dp))
+            repeat(3) { index ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(if (index == 2) 0.68f else 1f)
+                        .height(11.dp)
+                        .background(brush, RoundedCornerShape(5.dp)),
+                )
+                if (index < 2) Spacer(Modifier.height(10.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 2.dp,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.page_loading),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.mutedText,
+            )
         }
     }
 }
@@ -465,14 +582,22 @@ private fun AddressBar(
     modifier: Modifier = Modifier,
 ) {
     val palette = BrowserDesign.palette
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) MaterialTheme.colorScheme.primary else palette.cardBorder,
+        label = "addressBorder",
+    )
+    val container by animateColorAsState(
+        targetValue = palette.addressField,
+        label = "addressContainer",
+    )
     Row(
         modifier = modifier
             .height(46.dp)
             .clip(BrowserPillShape)
-            .background(palette.addressField)
+            .background(container)
             .border(
-                width = 1.dp,
-                color = if (focused) MaterialTheme.colorScheme.primary else palette.cardBorder,
+                width = if (focused) 1.5.dp else 1.dp,
+                color = borderColor,
                 shape = BrowserPillShape,
             )
             .padding(start = 14.dp, end = 3.dp),
@@ -560,17 +685,16 @@ private fun RowScope.ToolbarItem(
         palette.mutedText.copy(alpha = 0.42f)
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.9f else 1f, label = "toolbarItemScale")
     Column(
         modifier = Modifier
             .weight(1f)
-            .scale(scale)
             .clip(BrowserSmallShape)
-            .clickable(
+            .clickableWithFeedback(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
+                pressedScale = 0.9f,
+                haptic = BrowserHaptic.TICK,
+                role = Role.Button,
                 onClickLabel = label,
                 onClick = onClick,
             )
@@ -597,23 +721,33 @@ private fun TabRowItem(
     onClose: () -> Unit,
 ) {
     val palette = BrowserDesign.palette
+    val interaction = remember { MutableInteractionSource() }
+    val container by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else palette.innerTile,
+        label = "tabRowContainer",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        } else {
+            palette.hairline
+        },
+        label = "tabRowBorder",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(BrowserSmallShape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else palette.innerTile,
+            .clip(BrowserRowShape)
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.98f,
+                haptic = BrowserHaptic.TICK,
+                role = Role.Tab,
+                onClickLabel = tab.displayTitle,
+                onClick = onSelect,
             )
-            .border(
-                width = 1.dp,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                } else {
-                    Color.Transparent
-                },
-                shape = BrowserSmallShape,
-            )
-            .clickable(onClickLabel = tab.displayTitle, onClick = onSelect)
+            .background(container)
+            .border(1.dp, borderColor, BrowserRowShape)
             .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -671,6 +805,12 @@ private fun ErrorOverlay(
     onGoHome: () -> Unit,
 ) {
     val palette = BrowserDesign.palette
+    val haptics = rememberBrowserHaptics()
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(error.description, error.url) {
+        entrance.snapTo(0f)
+        entrance.animateTo(1f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -683,42 +823,65 @@ private fun ErrorOverlay(
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(84.dp)
+                .graphicsLayer {
+                    alpha = entrance.value
+                    val scale = 0.84f + 0.16f * entrance.value
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
+                .background(Brush.linearGradient(listOf(palette.dangerSoft, palette.danger.copy(alpha = 0.16f))))
+                .border(1.dp, palette.hairline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            WarningGlyph(Modifier.size(32.dp), tint = MaterialTheme.colorScheme.error)
+            WarningGlyph(Modifier.size(34.dp), tint = palette.danger)
         }
         Spacer(Modifier.height(18.dp))
-        Text(
-            text = stringResource(R.string.error_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = error.description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = palette.mutedText,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = error.url,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.mutedText,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onGoHome, shape = BrowserPillShape) {
-                Text(text = stringResource(R.string.error_go_home))
-            }
-            Button(onClick = onRetry, shape = BrowserPillShape) {
-                Text(text = stringResource(R.string.error_retry))
+        Reveal(delayMs = 60) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(R.string.error_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = error.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.mutedText,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = error.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.mutedText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(22.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            haptics(BrowserHaptic.CLICK)
+                            onGoHome()
+                        },
+                        shape = BrowserPillShape,
+                    ) {
+                        Text(text = stringResource(R.string.error_go_home))
+                    }
+                    Button(
+                        onClick = {
+                            haptics(BrowserHaptic.CLICK)
+                            onRetry()
+                        },
+                        shape = BrowserPillShape,
+                    ) {
+                        Text(text = stringResource(R.string.error_retry))
+                    }
+                }
             }
         }
     }

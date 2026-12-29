@@ -1,11 +1,8 @@
 package com.zenkit.browser.ui.screen
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -35,9 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,21 +48,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.Shortcut
-import com.zenkit.browser.ui.components.BrowserCard
+import com.zenkit.browser.ui.components.BrowserClickableCard
+import com.zenkit.browser.ui.components.BrowserHaptic
+import com.zenkit.browser.ui.components.BrowserMotion
 import com.zenkit.browser.ui.components.CloseGlyph
 import com.zenkit.browser.ui.components.EmptyState
 import com.zenkit.browser.ui.components.ForwardGlyph
 import com.zenkit.browser.ui.components.GlobeGlyph
 import com.zenkit.browser.ui.components.PlusGlyph
-import com.zenkit.browser.ui.theme.BrowserCardShape
+import com.zenkit.browser.ui.components.Reveal
+import com.zenkit.browser.ui.components.clickableWithFeedback
+import com.zenkit.browser.ui.components.rememberBrowserHaptics
 import com.zenkit.browser.ui.theme.BrowserDesign
+import com.zenkit.browser.ui.theme.BrowserPillShape
 import com.zenkit.browser.ui.theme.BrowserSmallShape
 
 /** 内置离线说明页（assets/about.html），断网时也能验证 WebView 加载与 JS。 */
 const val ABOUT_PAGE_URL = "file:///android_asset/about.html"
 
 /**
- * 主页：常用站点快捷入口（可编辑 / 增删 / 恢复默认）+ 内置离线说明页入口。
+ * 主页：常用站点快捷入口（可编辑 / 增删 / 恢复默认，错峰入场 + 按压回弹）
+ * + 内置离线说明页入口。
  */
 @Composable
 fun HomeContent(
@@ -90,7 +98,7 @@ fun HomeContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.home_title),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -104,6 +112,7 @@ fun HomeContent(
                 TextButton(onClick = { editing = !editing }) {
                     Text(
                         text = stringResource(if (editing) R.string.home_done else R.string.home_edit),
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -121,26 +130,37 @@ fun HomeContent(
         }
 
         val tiles: List<Shortcut?> = shortcuts + listOf(null)
-        tiles.chunked(4).forEach { row ->
+        tiles.chunked(4).forEachIndexed { rowIndex, row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                row.forEach { shortcut ->
+                row.forEachIndexed { columnIndex, shortcut ->
+                    val tileIndex = rowIndex * 4 + columnIndex
                     if (shortcut == null) {
-                        AddShortcutTile(
+                        Reveal(
+                            delayMs = BrowserMotion.staggerDelayMs(tileIndex),
                             modifier = Modifier.weight(1f),
-                            onClick = { showAddDialog = true },
-                        )
+                        ) {
+                            AddShortcutTile(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showAddDialog = true },
+                            )
+                        }
                     } else {
-                        ShortcutTile(
-                            shortcut = shortcut,
-                            editing = editing,
+                        Reveal(
+                            delayMs = BrowserMotion.staggerDelayMs(tileIndex),
                             modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (editing) editingShortcutId = shortcut.id else onOpenUrl(shortcut.url)
-                            },
-                        )
+                        ) {
+                            ShortcutTile(
+                                shortcut = shortcut,
+                                editing = editing,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (editing) editingShortcutId = shortcut.id else onOpenUrl(shortcut.url)
+                                },
+                            )
+                        }
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -158,21 +178,21 @@ fun HomeContent(
 
         Spacer(Modifier.height(14.dp))
 
-        BrowserCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(BrowserCardShape)
-                .clickable { onOpenUrl(ABOUT_PAGE_URL) },
+        BrowserClickableCard(
+            onClick = { onOpenUrl(ABOUT_PAGE_URL) },
+            modifier = Modifier.fillMaxWidth(),
+            onClickLabel = stringResource(R.string.home_offline_title),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(palette.incognitoContainer),
+                        .background(Brush.linearGradient(listOf(palette.badgeStart, palette.badgeEnd)))
+                        .border(1.dp, palette.hairline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    GlobeGlyph(Modifier.size(22.dp), tint = palette.incognitoContent)
+                    GlobeGlyph(Modifier.size(22.dp), tint = palette.accent)
                 }
                 Spacer(Modifier.size(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -248,15 +268,15 @@ private fun ShortcutTile(
 ) {
     val palette = BrowserDesign.palette
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !editing) 0.94f else 1f, label = "shortcutScale")
+    val base = tileColor(shortcut.url)
     Column(
         modifier = modifier
-            .scale(scale)
             .clip(BrowserSmallShape)
-            .clickable(
+            .clickableWithFeedback(
                 interactionSource = interaction,
-                indication = null,
+                pressedScale = 0.92f,
+                haptic = if (editing) BrowserHaptic.TICK else BrowserHaptic.CLICK,
+                role = Role.Button,
                 onClickLabel = shortcut.title,
                 onClick = onClick,
             )
@@ -267,7 +287,10 @@ private fun ShortcutTile(
             modifier = Modifier
                 .size(54.dp)
                 .clip(BrowserSmallShape)
-                .background(tileColor(shortcut.url)),
+                .background(
+                    Brush.linearGradient(listOf(lerp(base, Color.White, 0.22f), base)),
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.16f), BrowserSmallShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -316,15 +339,14 @@ private fun AddShortcutTile(
 ) {
     val palette = BrowserDesign.palette
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, label = "addShortcutScale")
     Column(
         modifier = modifier
-            .scale(scale)
             .clip(BrowserSmallShape)
-            .clickable(
+            .clickableWithFeedback(
                 interactionSource = interaction,
-                indication = null,
+                pressedScale = 0.92f,
+                haptic = BrowserHaptic.CLICK,
+                role = Role.Button,
                 onClickLabel = stringResource(R.string.home_add_shortcut),
                 onClick = onClick,
             )
@@ -365,14 +387,22 @@ private fun ShortcutDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     val palette = BrowserDesign.palette
+    val haptics = rememberBrowserHaptics()
     var name by rememberSaveable(initialTitle, initialUrl) { mutableStateOf(initialTitle) }
     var url by rememberSaveable(initialTitle, initialUrl) { mutableStateOf(initialUrl) }
     val submit = { if (onConfirm(name, url)) onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.card,
-        shape = BrowserCardShape,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -398,19 +428,39 @@ private fun ShortcutDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { submit() }) { Text(confirmLabel) }
+            Button(
+                onClick = {
+                    haptics(BrowserHaptic.CLICK)
+                    submit()
+                },
+                shape = BrowserPillShape,
+            ) {
+                Text(confirmLabel)
+            }
         },
         dismissButton = {
-            if (onDelete != null) {
-                TextButton(onClick = {
-                    onDelete()
-                    onDismiss()
-                }) {
-                    Text(text = stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = {
+                            haptics(BrowserHaptic.REJECT)
+                            onDelete()
+                            onDismiss()
+                        },
+                        shape = BrowserPillShape,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
-            } else {
-                TextButton(onClick = onDismiss) {
-                    Text(text = stringResource(R.string.action_cancel), color = palette.mutedText)
+                TextButton(
+                    onClick = onDismiss,
+                    shape = BrowserPillShape,
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.mutedText),
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
                 }
             }
         },

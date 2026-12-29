@@ -36,6 +36,7 @@
     <string name="tabs_close_desc">关闭标签页</string>
     <string name="clear_address_desc">清空地址栏</string>
     <string name="address_stop_desc">停止加载</string>
+    <string name="page_loading">正在加载…</string>
 
     <!-- 主页 -->
     <string name="home_title">常用站点</string>
