@@ -273,6 +273,54 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun newWindowRequestOpensInNewTabAndKeepsCurrent() = runTest {
+        val f = Fixture()
+        val id1 = f.tabId
+        f.vm.onAddressSubmit("file:///android_asset/about.html")
+        f.web.listener!!.onPageFinished(id1, "file:///android_asset/about.html", false, false)
+
+        // window.open / target=_blank 回调 → 新建标签页、切换过去并加载目标地址
+        f.web.listener!!.onNewWindowRequested(id1, "  https://example.com/next  ")
+        val state = f.vm.uiState.value
+        assertEquals(2, state.tabs.size)
+        val id2 = state.currentTabId
+        assertNotEquals(id1, id2)
+        assertEquals(listOf(id2 to "https://example.com/next"), f.web.loadedUrls.drop(1))
+        assertTrue(state.currentTab!!.isLoading)
+        assertEquals("https://example.com/next", state.currentTab!!.url)
+        // 原标签页内容不受影响
+        val original = state.tabs.first { it.id == id1 }
+        assertEquals("file:///android_asset/about.html", original.url)
+        assertFalse(original.isLoading)
+    }
+
+    @Test
+    fun openInNewTabRejectsBlankUrlAndRespectsLimit() = runTest {
+        val f = Fixture()
+        assertFalse(f.vm.openInNewTab("   "))
+        assertEquals(1, f.vm.uiState.value.tabs.size)
+        assertTrue(f.web.loadedUrls.isEmpty())
+
+        repeat(BrowserViewModel.MAX_TABS - 1) { f.vm.newTab() }
+        assertEquals(BrowserViewModel.MAX_TABS, f.vm.uiState.value.tabs.size)
+        val currentBefore = f.vm.uiState.value.currentTabId
+        assertFalse(f.vm.openInNewTab("https://overflow.example.com"))
+        assertEquals(BrowserViewModel.MAX_TABS, f.vm.uiState.value.tabs.size)
+        assertEquals(currentBefore, f.vm.uiState.value.currentTabId)
+        assertEquals("最多只能打开 20 个标签页", f.vm.messages.first())
+    }
+
+    @Test
+    fun downloadsLoadedFlagTracksFirstRefresh() = runTest {
+        val f = Fixture()
+        assertFalse(f.vm.uiState.value.downloadsLoaded)
+        f.downloads.items += DownloadItem(1L, "a.bin", "https://a.com/a.bin", 8, 10, 10, null)
+        f.vm.refreshDownloads()
+        assertTrue(f.vm.uiState.value.downloadsLoaded)
+        assertEquals(listOf(1L), f.vm.uiState.value.downloads.map { it.id })
+    }
+
+    @Test
     fun bookmarksToggleAddsAndRemoves() = runTest {
         val f = Fixture()
         val tabId = f.tabId

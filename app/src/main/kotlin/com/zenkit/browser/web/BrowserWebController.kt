@@ -18,6 +18,9 @@ interface BrowserWebListener {
     )
 
     fun onBlockedScheme(tabId: String, url: String)
+
+    /** 页面请求在新窗口打开链接（`target=_blank` / `window.open`），由上层决定新建标签页。 */
+    fun onNewWindowRequested(tabId: String, url: String)
 }
 
 /** 标签页 WebView 控制抽象，便于在 ViewModel 单测中替换为假实现。 */

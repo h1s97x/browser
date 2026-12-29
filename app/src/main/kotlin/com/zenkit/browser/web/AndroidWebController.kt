@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.http.SslError
 import android.os.Looper
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
@@ -12,11 +13,13 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 基于系统 WebView 的控制实现：每个标签页一个 WebView，惰性创建、按需挂载到 Compose 容器。
  *
- * 限制：为 MVP 仅实现主帧导航；链接在页内同窗口打开（不拦截 target=_blank 新建窗口请求）。
+ * `target=_blank` 与 `window.open` 通过 [WebChromeClient.onCreateWindow] 截获目标地址，
+ * 交给上层在新标签页中打开，当前页面保持不变。
  */
 class AndroidWebController(context: Context) : BrowserWebController {
 
@@ -138,6 +141,9 @@ class AndroidWebController(context: Context) : BrowserWebController {
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            // 允许页面用 target=_blank / window.open 请求新窗口，由 onCreateWindow 转成新标签页
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             textZoom = textZoomPercent
         }
         webView.webViewClient = object : WebViewClient() {
@@ -165,7 +171,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
-                listener?.onMainFrameError(tabId, error.url?.toString() ?: view.url.orEmpty(), "SSL 证书错误")
+                listener?.onMainFrameError(tabId, error.url ?: view.url.orEmpty(), "SSL 证书错误")
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -175,6 +181,59 @@ class AndroidWebController(context: Context) : BrowserWebController {
 
             override fun onReceivedTitle(view: WebView, title: String?) {
                 if (!title.isNullOrBlank()) listener?.onReceivedTitle(tabId, title)
+            }
+
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message,
+            ): Boolean {
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                val probe = try {
+                    WebView(view.context)
+                } catch (_: Throwable) {
+                    return false
+                }
+                val consumed = AtomicBoolean(false)
+                fun deliver(rawUrl: String) {
+                    val url = rawUrl.trim()
+                    if (url.isEmpty() || !consumed.compareAndSet(false, true)) return
+                    if (isAllowedNavigation(url)) {
+                        listener?.onNewWindowRequested(tabId, url)
+                    } else {
+                        listener?.onBlockedScheme(tabId, url)
+                    }
+                    probe.post {
+                        runCatching {
+                            probe.stopLoading()
+                            probe.webViewClient = WebViewClient()
+                            probe.destroy()
+                        }
+                    }
+                }
+                probe.settings.javaScriptEnabled = true
+                probe.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        if (!request.isForMainFrame) return true
+                        deliver(request.url?.toString().orEmpty())
+                        return true
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun shouldOverrideUrlLoading(v: WebView, url: String): Boolean {
+                        deliver(url)
+                        return true
+                    }
+
+                    override fun onPageStarted(v: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                        // 兜底：部分场景下初始地址不经过 shouldOverrideUrlLoading
+                        if (url.isNotBlank() && url != "about:blank") deliver(url)
+                    }
+                }
+                transport.webView = probe
+                resultMsg.sendToTarget()
+                return true
             }
         }
         // 页面里的下载链接（含 download 属性 / Content-Disposition 附件）交给 ViewModel 入队系统 DownloadManager

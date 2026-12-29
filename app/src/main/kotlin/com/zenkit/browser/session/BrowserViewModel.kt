@@ -256,7 +256,26 @@ class BrowserViewModel(
         emitMessage("不支持打开该类型的链接：$shown")
     }
 
+    override fun onNewWindowRequested(tabId: String, url: String) {
+        openInNewTab(url)
+    }
+
     // ---------- 标签页 ----------
+
+    /** 在新标签页打开链接并切换过去；达到标签上限时提示并返回 false。 */
+    fun openInNewTab(url: String): Boolean {
+        val target = url.trim()
+        if (target.isEmpty()) return false
+        val state = _uiState.value
+        if (state.tabs.size >= MAX_TABS) {
+            emitMessage("最多只能打开 $MAX_TABS 个标签页")
+            return false
+        }
+        val tab = BrowserTab(id = idGen())
+        _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
+        loadInTab(tab.id, target)
+        return true
+    }
 
     fun newTab() {
         val state = _uiState.value
@@ -450,7 +469,7 @@ class BrowserViewModel(
         } catch (_: Exception) {
             emptyList()
         }
-        _uiState.update { it.copy(downloads = items) }
+        _uiState.update { it.copy(downloads = items, downloadsLoaded = true) }
     }
 
     fun removeDownload(id: Long) {

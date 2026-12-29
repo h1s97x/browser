@@ -93,6 +93,14 @@
     <p id="query" class="result">当前查询参数：无</p>
   </section>
 
+  <section class="card">
+    <h2>新标签页打开测试</h2>
+    <p>点击链接（target="_blank"）或按钮（window.open），应在新标签页中打开并切换过去，当前页面保持不变：</p>
+    <p><a id="newtab" class="link" target="_blank" href="about.html?from=newtab">在新标签页打开链接（?from=newtab）</a></p>
+    <p><button id="popup" type="button">window.open 新标签页</button></p>
+    <p id="window" class="result">尚未触发新窗口</p>
+  </section>
+
   <footer>ZenKit 浏览器 · 本地资源，不发送任何数据</footer>
 </main>
 <script>
@@ -111,6 +119,14 @@
     if (query) {
       queryBox.className = 'result ok';
     }
+    var popup = document.getElementById('popup');
+    var windowBox = document.getElementById('window');
+    popup.addEventListener('click', function () {
+      var opened = window.open('about.html?from=popup', '_blank');
+      windowBox.textContent = '已请求 window.open（?from=popup）';
+      windowBox.className = 'result ok';
+      return opened;
+    });
   })();
 </script>
 </body>

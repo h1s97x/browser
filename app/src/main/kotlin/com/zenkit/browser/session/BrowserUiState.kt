@@ -18,6 +18,7 @@ data class BrowserUiState(
     val history: List<HistoryEntry> = emptyList(),
     val incognito: Boolean = false,
     val downloads: List<DownloadItem> = emptyList(),
+    val downloadsLoaded: Boolean = false,
     val loaded: Boolean = false,
 ) {
     val currentTab: BrowserTab?
