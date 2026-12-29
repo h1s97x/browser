@@ -49,6 +49,7 @@ import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.ui.components.BrowserCard
 import com.zenkit.browser.ui.components.BrowserHaptic
 import com.zenkit.browser.ui.components.BrowserMotion
+import com.zenkit.browser.ui.components.ConfirmDialog
 import com.zenkit.browser.ui.components.GlobeGlyph
 import com.zenkit.browser.ui.components.PageHeader
 import com.zenkit.browser.ui.components.Reveal
@@ -75,10 +76,12 @@ fun SettingsScreen(
     onSetFontSize: (BrowserFontSize) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetIncognito: (Boolean) -> Unit,
+    onClearBrowsingData: () -> Unit,
 ) {
     val palette = BrowserDesign.palette
     val haptic = rememberBrowserHaptics()
     var showHomepageDialog by rememberSaveable { mutableStateOf(false) }
+    var showClearDialog by rememberSaveable { mutableStateOf(false) }
 
     SubPageContainer {
         PageHeader(
@@ -177,6 +180,44 @@ fun SettingsScreen(
                                 ),
                             )
                         }
+                        CardDivider()
+                        val clearLabel = stringResource(R.string.settings_clear_data_title)
+                        val clearInteraction = remember { MutableInteractionSource() }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(BrowserSmallShape)
+                                .clickableWithFeedback(
+                                    interactionSource = clearInteraction,
+                                    pressedScale = 0.985f,
+                                    haptic = BrowserHaptic.CLICK,
+                                    role = Role.Button,
+                                    onClickLabel = clearLabel,
+                                    onClick = { showClearDialog = true },
+                                )
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                SettingTitle(
+                                    title = clearLabel,
+                                    description = stringResource(R.string.settings_clear_data_desc),
+                                )
+                            }
+                            Spacer(Modifier.size(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(BrowserPillShape)
+                                    .background(palette.accentSoft)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_clear_data_confirm),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.onAccentSoft,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -250,6 +291,20 @@ fun SettingsScreen(
             } else {
                 null
             },
+        )
+    }
+
+    if (showClearDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_clear_data_confirm_title),
+            text = stringResource(R.string.settings_clear_data_confirm_text),
+            confirmLabel = stringResource(R.string.settings_clear_data_confirm),
+            onConfirm = {
+                showClearDialog = false
+                haptic(BrowserHaptic.CONFIRM)
+                onClearBrowsingData()
+            },
+            onDismiss = { showClearDialog = false },
         )
     }
 }

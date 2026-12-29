@@ -128,6 +128,11 @@
     <string name="settings_theme_desc">跟随系统或手动切换浅色 / 深色</string>
     <string name="settings_incognito_title">无痕模式</string>
     <string name="settings_incognito_desc">开启后不记录浏览历史</string>
+    <string name="settings_clear_data_title">清除缓存与 Cookie</string>
+    <string name="settings_clear_data_desc">清除网页缓存、Cookie 与网站本地存储</string>
+    <string name="settings_clear_data_confirm_title">清除缓存与 Cookie？</string>
+    <string name="settings_clear_data_confirm_text">将清除网页缓存、Cookie 与网站本地存储，不会删除书签、历史和设置。已打开的网站可能需要重新登录。</string>
+    <string name="settings_clear_data_confirm">清除</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_about_desc">轻量、本地优先的浏览器：书签、历史与设置仅保存在本机，不登录账号、不上传任何数据。</string>
 

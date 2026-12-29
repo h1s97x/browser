@@ -86,4 +86,7 @@ interface BrowserWebController {
 
     /** 清除标签页中的查找高亮。 */
     fun clearFind(tabId: String) = Unit
+
+    /** 清除网页缓存、Cookie 与网站本地存储（不影响书签、历史与应用设置）。 */
+    fun clearBrowsingData() = Unit
 }

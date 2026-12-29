@@ -193,6 +193,7 @@ fun BrowserApp(
                         onSetFontSize = { size -> viewModel.setFontSize(size) },
                         onSetThemeMode = { mode -> viewModel.setThemeMode(mode) },
                         onSetIncognito = { enabled -> viewModel.setIncognito(enabled) },
+                        onClearBrowsingData = { viewModel.clearBrowsingData() },
                     )
                 }
             }

@@ -398,6 +398,23 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun clearBrowsingDataDelegatesResetsNavigationAndKeepsPage() = runTest {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onPageFinished(f.tabId, "https://a.com", true, true)
+        assertTrue(f.vm.uiState.value.tabs.first().canGoBack)
+        assertTrue(f.vm.uiState.value.tabs.first().canGoForward)
+
+        f.vm.clearBrowsingData()
+        assertEquals(1, f.web.clearBrowsingDataCalls)
+        assertEquals("已清除缓存与 Cookie", f.vm.messages.first())
+        val tab = f.vm.uiState.value.tabs.first()
+        assertEquals("https://a.com", tab.url)
+        assertFalse(tab.canGoBack)
+        assertFalse(tab.canGoForward)
+    }
+
+    @Test
     fun shortcutsCrudAndReset() = runTest {
         val f = Fixture()
         assertFalse(f.vm.addShortcut("bad", "not a url"))
@@ -1047,6 +1064,12 @@ private class FakeWebController : BrowserWebController {
 
     override fun clearFind(tabId: String) {
         clearFindCalls += tabId
+    }
+
+    var clearBrowsingDataCalls = 0
+
+    override fun clearBrowsingData() {
+        clearBrowsingDataCalls++
     }
 }
 

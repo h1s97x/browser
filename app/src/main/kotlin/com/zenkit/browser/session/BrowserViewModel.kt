@@ -565,6 +565,19 @@ class BrowserViewModel(
         }
     }
 
+    /** 清除网页缓存、Cookie 与网站本地存储；书签、历史与设置保持不变。 */
+    fun clearBrowsingData() {
+        webController.clearBrowsingData()
+        _uiState.update { state ->
+            state.copy(
+                tabs = state.tabs.map { tab ->
+                    if (tab.isHome) tab else tab.copy(canGoBack = false, canGoForward = false)
+                },
+            )
+        }
+        emitMessage("已清除缓存与 Cookie")
+    }
+
     // ---------- 主页快捷入口 ----------
 
     fun addShortcut(title: String, rawUrl: String): Boolean {

@@ -15,6 +15,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.zenkit.browser.session.JsDialogRequest
@@ -190,6 +191,35 @@ class AndroidWebController(context: Context) : BrowserWebController {
 
     override fun clearFind(tabId: String) {
         webViews[tabId]?.clearMatches()
+    }
+
+    override fun clearBrowsingData() {
+        try {
+            webViews.values.forEach { view ->
+                runCatching {
+                    view.clearCache(true)
+                    view.clearHistory()
+                    view.clearFormData()
+                }
+            }
+            if (webViews.isEmpty()) {
+                // 还没有打开过网页时也清理一次磁盘缓存
+                val probe = runCatching { WebView(appContext) }.getOrNull()
+                if (probe != null) {
+                    try {
+                        runCatching { probe.clearCache(true) }
+                    } finally {
+                        runCatching { probe.destroy() }
+                    }
+                }
+            }
+            val cookies = CookieManager.getInstance()
+            cookies.removeAllCookies(null)
+            cookies.flush()
+            WebStorage.getInstance().deleteAllData()
+        } catch (_: Throwable) {
+            // 清理失败不崩溃，保持当前页面可用
+        }
     }
 
     private fun obtainWebView(tabId: String): WebView? {
