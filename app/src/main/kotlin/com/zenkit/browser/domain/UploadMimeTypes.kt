@@ -2,7 +2,7 @@ package com.zenkit.browser.domain
 
 /**
  * 把网页 `<input type="file" accept="...">` 的 accept 列表转换为系统文件选择器可用的 MIME 类型。
- * 纯函数，便于单测；无法识别或未限制时回退为 `*/*`。
+ * 纯函数，便于单测；无法识别或未限制时回退为通配 MIME（任意类型）。
  */
 object UploadMimeTypes {
 
