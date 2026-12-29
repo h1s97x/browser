@@ -27,6 +27,9 @@ interface BrowserWebListener {
 
     /** 页面调用 `alert` / `confirm` / `prompt`；由上层展示对话框后调用 [BrowserWebController.resolveJsDialog]。 */
     fun onJsDialogRequested(tabId: String, request: JsDialogRequest) {}
+
+    /** 页内查找结果：`activeMatchIndex` 为 1 基的当前匹配序号（0 表示无匹配），`matchesCount` 为匹配总数。 */
+    fun onFindResult(tabId: String, activeMatchIndex: Int, matchesCount: Int) {}
 }
 
 /** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
@@ -74,4 +77,13 @@ interface BrowserWebController {
 
     /** 设置网页文件选择实现；传 null 表示取消后续上传请求。 */
     fun setFileChooser(chooser: BrowserFileChooser?) = Unit
+
+    /** 在标签页中异步查找 [query] 并高亮全部匹配；结果通过 [BrowserWebListener.onFindResult] 回调。 */
+    fun findAll(tabId: String, query: String) = Unit
+
+    /** 跳到下一个（[forward] 为 true）或上一个匹配。 */
+    fun findNext(tabId: String, forward: Boolean) = Unit
+
+    /** 清除标签页中的查找高亮。 */
+    fun clearFind(tabId: String) = Unit
 }

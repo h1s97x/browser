@@ -64,6 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -231,6 +234,18 @@ fun MainBrowserScreen(
                                 onOpenDownloads()
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_find_in_page)) },
+                            leadingIcon = {
+                                SearchGlyph(Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            },
+                            enabled = tab != null && !tab.isHome,
+                            onClick = {
+                                menuOpen = false
+                                focusManager.clearFocus()
+                                viewModel.openFind()
+                            },
+                        )
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 4.dp),
                             color = palette.divider,
@@ -311,6 +326,27 @@ fun MainBrowserScreen(
                         color = palette.incognitoContent,
                     )
                 }
+            }
+
+            // ---------- 页内查找栏 ----------
+            AnimatedVisibility(
+                visible = state.findInPage.visible && tab != null && !tab.isHome,
+                enter = fadeIn() + expandVertically(animationSpec = BrowserMotion.spatialSpring()),
+                exit = fadeOut() + shrinkVertically(animationSpec = BrowserMotion.spatialSpring()),
+            ) {
+                FindInPageBar(
+                    query = state.findInPage.query,
+                    matches = state.findInPage.matches,
+                    activeMatch = state.findInPage.activeMatch,
+                    onQueryChange = { viewModel.updateFindQuery(it) },
+                    onNext = { viewModel.findNext(true) },
+                    onPrevious = { viewModel.findNext(false) },
+                    onClose = {
+                        focusManager.clearFocus()
+                        viewModel.closeFind()
+                    },
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp),
+                )
             }
 
             // ---------- 内容区：主页或 WebView ----------
@@ -572,6 +608,105 @@ private fun JsDialogOverlay(
             }
         },
     )
+}
+
+/** 页内查找栏：关键词输入、匹配计数（当前/总数）与上一个 / 下一个 / 关闭按钮。 */
+@Composable
+private fun FindInPageBar(
+    query: String,
+    matches: Int,
+    activeMatch: Int,
+    onQueryChange: (String) -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = BrowserDesign.palette
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(BrowserPillShape)
+            .background(palette.card)
+            .border(1.dp, palette.cardBorder, BrowserPillShape)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SearchGlyph(Modifier.size(16.dp), tint = palette.mutedText)
+        Spacer(Modifier.size(8.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.find_in_page_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.mutedText,
+                    maxLines = 1,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onNext() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp)
+                    .focusRequester(focusRequester),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Text(
+                text = if (matches > 0) {
+                    stringResource(R.string.find_in_page_count, activeMatch, matches)
+                } else {
+                    stringResource(R.string.find_in_page_no_match)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (matches > 0) palette.mutedText else palette.danger,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        }
+        CircleIconButton(
+            label = stringResource(R.string.find_in_page_previous),
+            onClick = onPrevious,
+            enabled = matches > 0,
+            size = 34.dp,
+            containerColor = Color.Transparent,
+            contentColor = palette.mutedText,
+            bordered = false,
+            icon = { BackGlyph(Modifier.size(16.dp).rotate(90f), tint = it) },
+        )
+        CircleIconButton(
+            label = stringResource(R.string.find_in_page_next),
+            onClick = onNext,
+            enabled = matches > 0,
+            size = 34.dp,
+            containerColor = Color.Transparent,
+            contentColor = palette.mutedText,
+            bordered = false,
+            icon = { ForwardGlyph(Modifier.size(16.dp).rotate(90f), tint = it) },
+        )
+        CircleIconButton(
+            label = stringResource(R.string.find_in_page_close),
+            onClick = onClose,
+            size = 34.dp,
+            containerColor = Color.Transparent,
+            contentColor = palette.mutedText,
+            bordered = false,
+            icon = { CloseGlyph(Modifier.size(14.dp), tint = it) },
+        )
+    }
 }
 
 /** 顶部 2dp 网页加载进度条，按当前进度平滑推进，加载结束时淡出。 */

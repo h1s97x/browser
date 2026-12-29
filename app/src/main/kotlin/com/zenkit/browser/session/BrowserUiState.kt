@@ -22,6 +22,8 @@ data class BrowserUiState(
     val loaded: Boolean = false,
     /** 当前等待用户回答的网页 JS 弹窗（alert / confirm / prompt）。 */
     val jsDialog: JsDialogRequest? = null,
+    /** 页内查找栏状态。 */
+    val findInPage: FindInPageState = FindInPageState(),
 ) {
     val currentTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()

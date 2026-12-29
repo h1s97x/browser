@@ -175,6 +175,23 @@ class AndroidWebController(context: Context) : BrowserWebController {
         container.removeAllViews()
     }
 
+    override fun findAll(tabId: String, query: String) {
+        val webView = webViews[tabId] ?: return
+        if (query.isEmpty()) {
+            webView.clearMatches()
+            return
+        }
+        webView.findAllAsync(query)
+    }
+
+    override fun findNext(tabId: String, forward: Boolean) {
+        webViews[tabId]?.findNext(forward)
+    }
+
+    override fun clearFind(tabId: String) {
+        webViews[tabId]?.clearMatches()
+    }
+
     private fun obtainWebView(tabId: String): WebView? {
         webViews[tabId]?.let { return it }
         if (Looper.myLooper() != Looper.getMainLooper()) return null
@@ -368,6 +385,10 @@ class AndroidWebController(context: Context) : BrowserWebController {
         // 页面里的下载链接（含 download 属性 / Content-Disposition 附件）交给 ViewModel 入队系统 DownloadManager
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             listener?.onDownloadRequested(tabId, url, userAgent, contentDisposition, mimeType)
+        }
+        // 页内查找：findAllAsync 完成或 findNext 切换后回调当前序号与匹配总数
+        webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            listener?.onFindResult(tabId, activeMatchOrdinal, numberOfMatches)
         }
     }
 

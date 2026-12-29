@@ -57,6 +57,15 @@
     <string name="shortcut_title_hint">例如：哔哩哔哩</string>
     <string name="shortcut_url_hint">https://example.com</string>
 
+    <!-- 页内查找 -->
+    <string name="menu_find_in_page">页内查找</string>
+    <string name="find_in_page_hint">在页面中查找</string>
+    <string name="find_in_page_count">%1$d/%2$d</string>
+    <string name="find_in_page_no_match">无匹配</string>
+    <string name="find_in_page_previous">上一个</string>
+    <string name="find_in_page_next">下一个</string>
+    <string name="find_in_page_close">关闭查找</string>
+
     <!-- 网页 JS 弹窗 -->
     <string name="js_alert_title">网页提示</string>
     <string name="js_confirm_title">网页确认</string>

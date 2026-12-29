@@ -757,6 +757,92 @@ class BrowserViewModelTest {
         assertEquals(listOf(f.tabId to "https://home.example"), f.web.loadedUrls)
     }
 
+    @Test
+    fun findInPageRunsQueryUpdatesMatchesAndNavigates() {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.vm.openFind()
+        assertTrue(f.vm.uiState.value.findInPage.visible)
+        assertEquals(FindInPageState(visible = true), f.vm.uiState.value.findInPage)
+
+        f.vm.updateFindQuery("kotlin")
+        assertEquals(listOf(tabId to "kotlin"), f.web.findAllCalls)
+        f.web.listener!!.onFindResult(tabId, 2, 5)
+        assertEquals(2, f.vm.uiState.value.findInPage.activeMatch)
+        assertEquals(5, f.vm.uiState.value.findInPage.matches)
+
+        f.vm.findNext(true)
+        f.vm.findNext(false)
+        assertEquals(listOf(tabId to true, tabId to false), f.web.findNextCalls)
+
+        f.vm.updateFindQuery("")
+        assertEquals(listOf(tabId), f.web.clearFindCalls)
+        assertEquals(0, f.vm.uiState.value.findInPage.matches)
+        assertEquals(0, f.vm.uiState.value.findInPage.activeMatch)
+
+        f.vm.updateFindQuery("abc")
+        f.vm.closeFind()
+        assertFalse(f.vm.uiState.value.findInPage.visible)
+        assertEquals("", f.vm.uiState.value.findInPage.query)
+        assertEquals(listOf(tabId, tabId), f.web.clearFindCalls)
+    }
+
+    @Test
+    fun findInPageIgnoresHomeTabAndStaleResults() {
+        val f = Fixture()
+        f.vm.openFind()
+        assertFalse(f.vm.uiState.value.findInPage.visible)
+        f.vm.updateFindQuery("abc")
+        assertTrue(f.web.findAllCalls.isEmpty())
+
+        f.vm.onAddressSubmit("https://a.com")
+        val tabId = f.tabId
+        f.vm.openFind()
+        f.vm.findNext(true)
+        assertTrue(f.web.findNextCalls.isEmpty())
+
+        f.vm.updateFindQuery("abc")
+        // 非当前标签或查找栏已关闭时的结果被忽略
+        f.web.listener!!.onFindResult("ghost", 1, 3)
+        assertEquals(0, f.vm.uiState.value.findInPage.matches)
+        f.vm.closeFind()
+        f.web.listener!!.onFindResult(tabId, 1, 3)
+        assertEquals(0, f.vm.uiState.value.findInPage.matches)
+
+        // 关闭后关键词已清空，重新打开不会再次触发查找
+        f.vm.openFind()
+        assertTrue(f.vm.uiState.value.findInPage.visible)
+        assertTrue(f.vm.uiState.value.findInPage.query.isEmpty())
+        assertEquals(1, f.web.findAllCalls.size)
+    }
+
+    @Test
+    fun navigatingOrSwitchingTabsDismissesFind() {
+        val f = Fixture()
+        val firstId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.vm.openFind()
+        f.vm.updateFindQuery("abc")
+        f.vm.onAddressSubmit("https://b.com")
+        assertFalse(f.vm.uiState.value.findInPage.visible)
+        assertEquals(listOf(firstId), f.web.clearFindCalls)
+
+        f.vm.openFind()
+        f.vm.updateFindQuery("xyz")
+        f.vm.newTab()
+        assertFalse(f.vm.uiState.value.findInPage.visible)
+        assertEquals(listOf(firstId, firstId), f.web.clearFindCalls)
+
+        val secondId = f.vm.uiState.value.currentTabId
+        f.vm.switchTab(firstId)
+        f.vm.openFind()
+        f.vm.updateFindQuery("q")
+        f.vm.switchTab(secondId)
+        assertFalse(f.vm.uiState.value.findInPage.visible)
+        assertEquals(firstId, f.web.clearFindCalls.last())
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(ShortcutLimitExtra + 1) { last = f.vm.messages.first() }
@@ -816,6 +902,9 @@ private class FakeWebController : BrowserWebController {
     val backCalls = mutableListOf<String>()
     val forwardCalls = mutableListOf<String>()
     val resolvedJsDialogs = mutableListOf<ResolvedJsDialog>()
+    val findAllCalls = mutableListOf<Pair<String, String>>()
+    val findNextCalls = mutableListOf<Pair<String, Boolean>>()
+    val clearFindCalls = mutableListOf<String>()
     var loadUrlResult = true
     var backResult = true
     var forwardResult = true
@@ -871,6 +960,18 @@ private class FakeWebController : BrowserWebController {
 
     override fun resolveJsDialog(tabId: String, requestId: String, confirm: Boolean, input: String?) {
         resolvedJsDialogs += ResolvedJsDialog(tabId, requestId, confirm, input)
+    }
+
+    override fun findAll(tabId: String, query: String) {
+        findAllCalls += tabId to query
+    }
+
+    override fun findNext(tabId: String, forward: Boolean) {
+        findNextCalls += tabId to forward
+    }
+
+    override fun clearFind(tabId: String) {
+        clearFindCalls += tabId
     }
 }
 

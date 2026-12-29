@@ -139,6 +139,7 @@ class BrowserViewModel(
         val url = rawUrl.trim()
         if (url.isEmpty()) return
         val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        if (_uiState.value.currentTabId == tabId) dismissFind()
         pendingTabLoads.remove(tabId)
         failedTabs.remove(tabId)
         if (!webController.loadUrl(tabId, url)) {
@@ -189,6 +190,7 @@ class BrowserViewModel(
 
     fun goHome() {
         val tab = _uiState.value.currentTab ?: return
+        dismissFind()
         tabsTouched = true
         pendingTabLoads.remove(tab.id)
         webController.destroyTab(tab.id)
@@ -270,6 +272,7 @@ class BrowserViewModel(
                 canGoForward = webController.canGoForward(tabId),
             )
         }
+        if (_uiState.value.currentTabId == tabId) dismissFind()
         persistTabs()
     }
 
@@ -320,6 +323,70 @@ class BrowserViewModel(
         webController.resolveJsDialog(dialog.tabId, dialog.id, confirm, input)
     }
 
+    // ---------- 页内查找 ----------
+
+    /** 打开页内查找栏；内置主页没有网页内容，调用无效。 */
+    fun openFind() {
+        val tab = _uiState.value.currentTab ?: return
+        if (tab.isHome) return
+        val current = _uiState.value.findInPage
+        _uiState.update { it.copy(findInPage = FindInPageState(visible = true, query = current.query)) }
+        if (current.query.isNotEmpty()) webController.findAll(tab.id, current.query)
+    }
+
+    /** 更新查找关键词：非空时立即在当前页面异步查找，空串时清除高亮。 */
+    fun updateFindQuery(query: String) {
+        val state = _uiState.value
+        val tab = state.currentTab ?: return
+        if (!state.findInPage.visible) return
+        _uiState.update {
+            it.copy(findInPage = it.findInPage.copy(query = query, matches = 0, activeMatch = 0))
+        }
+        if (query.isEmpty()) {
+            webController.clearFind(tab.id)
+        } else {
+            webController.findAll(tab.id, query)
+        }
+    }
+
+    /** 跳到下一个（[forward] 为 true）或上一个匹配；未输入关键词或查找栏未打开时忽略。 */
+    fun findNext(forward: Boolean = true) {
+        val state = _uiState.value
+        val tab = state.currentTab ?: return
+        if (!state.findInPage.visible || state.findInPage.query.isEmpty()) return
+        webController.findNext(tab.id, forward)
+    }
+
+    /** 关闭查找栏并清除页面高亮与关键词。 */
+    fun closeFind() {
+        dismissFind()
+    }
+
+    override fun onFindResult(tabId: String, activeMatchIndex: Int, matchesCount: Int) {
+        val state = _uiState.value
+        if (tabId != state.currentTab?.id || !state.findInPage.visible) return
+        _uiState.update {
+            it.copy(
+                findInPage = it.findInPage.copy(
+                    matches = matchesCount.coerceAtLeast(0),
+                    activeMatch = activeMatchIndex.coerceAtLeast(0),
+                ),
+            )
+        }
+    }
+
+    /** 收起查找栏并清除当前标签页的查找高亮；没有查找状态时什么也不做。 */
+    private fun dismissFind() {
+        val state = _uiState.value
+        val find = state.findInPage
+        if (!find.visible && find.query.isEmpty() && find.matches == 0 && find.activeMatch == 0) return
+        val tab = state.currentTab
+        if (tab != null && !tab.isHome) webController.clearFind(tab.id)
+        _uiState.update {
+            it.copy(findInPage = it.findInPage.copy(visible = false, query = "", matches = 0, activeMatch = 0))
+        }
+    }
+
     // ---------- 标签页 ----------
 
     /** 在新标签页打开链接并切换过去；达到标签上限时提示并返回 false。 */
@@ -332,6 +399,7 @@ class BrowserViewModel(
             return false
         }
         val tab = BrowserTab(id = idGen())
+        dismissFind()
         tabsTouched = true
         _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
         loadInTab(tab.id, target)
@@ -346,6 +414,7 @@ class BrowserViewModel(
             return
         }
         val tab = BrowserTab(id = idGen())
+        dismissFind()
         tabsTouched = true
         _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
         maybeLoadHomepage(tab.id)
@@ -355,6 +424,7 @@ class BrowserViewModel(
     fun switchTab(tabId: String) {
         val state = _uiState.value
         val tab = state.tabs.firstOrNull { it.id == tabId } ?: return
+        dismissFind()
         tabsTouched = true
         _uiState.update { it.copy(currentTabId = tabId) }
         // 从本地快照恢复但尚未加载的标签页，首次切换过来时再加载
@@ -368,6 +438,7 @@ class BrowserViewModel(
         val state = _uiState.value
         val index = state.tabs.indexOfFirst { it.id == tabId }
         if (index < 0) return
+        dismissFind()
         tabsTouched = true
         pendingTabLoads.remove(tabId)
         webController.destroyTab(tabId)
