@@ -4,6 +4,7 @@ import com.zenkit.browser.domain.Bookmark
 import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.Shortcut
 import kotlinx.coroutines.flow.Flow
 
@@ -13,10 +14,12 @@ data class BrowserStoreState(
     val shortcuts: List<Shortcut> = DefaultShortcuts.items,
     val bookmarks: List<Bookmark> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
+    val tabs: List<SavedTab> = emptyList(),
+    val currentTabIndex: Int = 0,
     val loaded: Boolean = false,
 )
 
-/** 浏览器本地数据仓库（设置、快捷入口、书签、历史）。 */
+/** 浏览器本地数据仓库（设置、快捷入口、书签、历史、标签页快照）。 */
 interface BrowserStore {
     val state: Flow<BrowserStoreState>
 
@@ -24,4 +27,7 @@ interface BrowserStore {
     suspend fun updateShortcuts(transform: (List<Shortcut>) -> List<Shortcut>)
     suspend fun updateBookmarks(transform: (List<Bookmark>) -> List<Bookmark>)
     suspend fun updateHistory(transform: (List<HistoryEntry>) -> List<HistoryEntry>)
+
+    /** 保存当前标签页列表与选中下标（用于下次启动恢复）。 */
+    suspend fun updateTabs(tabs: List<SavedTab>, currentIndex: Int)
 }

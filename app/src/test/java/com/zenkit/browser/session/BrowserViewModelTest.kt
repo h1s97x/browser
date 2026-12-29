@@ -10,6 +10,7 @@ import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.domain.ThemeMode
@@ -597,6 +598,165 @@ class BrowserViewModelTest {
         assertNull(f.vm.uiState.value.jsDialog)
     }
 
+    @Test
+    fun restoresSavedTabsAndLoadsCurrentImmediatelyAndOthersLazily() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                tabs = listOf(
+                    SavedTab(url = "https://a.com", title = "A"),
+                    SavedTab(url = "https://b.com", title = "B"),
+                    SavedTab(url = "", title = ""),
+                ),
+                currentTabIndex = 1,
+            ),
+        )
+        val state = f.vm.uiState.value
+        assertEquals(listOf("https://a.com", "https://b.com", ""), state.tabs.map { it.url })
+        assertEquals(listOf("A", "B", ""), state.tabs.map { it.title })
+        // 选中下标越界按最后一项处理（这里 1 在范围内）
+        assertEquals("id-3", state.currentTabId)
+        // 只立即加载当前选中的标签
+        assertEquals(listOf("id-3" to "https://b.com"), f.web.loadedUrls)
+
+        // 首次切换到未加载的标签时才加载
+        f.vm.switchTab("id-2")
+        assertEquals(listOf("id-3" to "https://b.com", "id-2" to "https://a.com"), f.web.loadedUrls)
+        // 再切回已加载的标签不会重复加载
+        f.vm.switchTab("id-3")
+        assertEquals(2, f.web.loadedUrls.size)
+        assertEquals(1, f.store.current.currentTabIndex)
+    }
+
+    @Test
+    fun restoredCurrentIndexOutOfRangeIsClamped() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                tabs = listOf(SavedTab(url = "https://a.com", title = "A")),
+                currentTabIndex = 9,
+            ),
+        )
+        assertEquals("id-2", f.vm.uiState.value.currentTabId)
+        assertEquals(listOf("id-2" to "https://a.com"), f.web.loadedUrls)
+    }
+
+    @Test
+    fun restoredHomeTabDoesNotAutoLoadHomepage() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                tabs = listOf(SavedTab(url = "", title = "")),
+                settings = BrowserSettings(homepage = "https://home.example"),
+            ),
+        )
+        assertTrue(f.vm.uiState.value.currentTab!!.isHome)
+        assertTrue(f.web.loadedUrls.isEmpty())
+    }
+
+    @Test
+    fun tabsPersistOnNavigationTitleFinishSwitchAndClose() {
+        val f = Fixture()
+        val firstId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        assertEquals(listOf(SavedTab(url = "https://a.com", title = "")), f.store.current.tabs)
+
+        val listener = f.web.listener!!
+        listener.onReceivedTitle(firstId, "站点 A")
+        assertEquals(listOf(SavedTab(url = "https://a.com", title = "站点 A")), f.store.current.tabs)
+
+        listener.onPageFinished(firstId, "https://a.com/final", true, false)
+        assertEquals(
+            listOf(SavedTab(url = "https://a.com/final", title = "站点 A")),
+            f.store.current.tabs,
+        )
+
+        f.vm.newTab()
+        assertEquals(2, f.store.current.tabs.size)
+        assertEquals(1, f.store.current.currentTabIndex)
+
+        f.vm.switchTab(firstId)
+        assertEquals(0, f.store.current.currentTabIndex)
+
+        f.vm.closeTab(firstId)
+        assertEquals(listOf(SavedTab(url = "", title = "")), f.store.current.tabs)
+        assertEquals(0, f.store.current.currentTabIndex)
+    }
+
+    @Test
+    fun openInNewTabAndGoHomePersistTabs() {
+        val f = Fixture()
+        f.vm.openInNewTab("https://b.com")
+        assertEquals(
+            listOf(SavedTab(url = "", title = ""), SavedTab(url = "https://b.com", title = "")),
+            f.store.current.tabs,
+        )
+        assertEquals(1, f.store.current.currentTabIndex)
+
+        f.vm.goHome()
+        assertEquals(
+            listOf(SavedTab(url = "", title = ""), SavedTab(url = "", title = "")),
+            f.store.current.tabs,
+        )
+    }
+
+    @Test
+    fun incognitoDoesNotPersistTabs() {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.com")
+        assertEquals(1, f.store.current.tabs.size)
+        assertEquals("https://a.com", f.store.current.tabs[0].url)
+
+        f.vm.toggleIncognito()
+        f.vm.onAddressSubmit("https://secret.example")
+        f.vm.newTab()
+        f.vm.switchTab(f.vm.uiState.value.tabs.first().id)
+        f.vm.closeTab(f.vm.uiState.value.tabs.last().id)
+        // 无痕模式下不写入标签页快照，保留上次普通模式的内容
+        assertEquals(listOf(SavedTab(url = "https://a.com", title = "")), f.store.current.tabs)
+    }
+
+    @Test
+    fun tabsTouchedBeforeLoadedAreNotOverwrittenByLateSnapshot() {
+        val store = FakeStore(
+            BrowserStoreState(
+                loaded = false,
+                tabs = listOf(SavedTab(url = "https://saved.example", title = "已保存")),
+                currentTabIndex = 0,
+            ),
+        )
+        var nextId = 0
+        val web = FakeWebController()
+        val vm = BrowserViewModel(
+            store = store,
+            webController = web,
+            downloader = FakeDownloader(),
+            idGen = { "id-${++nextId}" },
+            clock = { 1000L },
+        )
+        vm.onAddressSubmit("https://early.example")
+        // 数据未加载完成时不写快照，store 中仍保留初始快照
+        assertEquals(listOf(SavedTab(url = "https://saved.example", title = "已保存")), store.current.tabs)
+
+        store.push(store.current.copy(loaded = true))
+        val state = vm.uiState.value
+        assertEquals(1, state.tabs.size)
+        assertEquals("https://early.example", state.tabs[0].url)
+        assertTrue(web.loadedUrls.none { it.second == "https://saved.example" })
+    }
+
+    @Test
+    fun emptySnapshotKeepsHomepageAutoLoad() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                tabs = emptyList(),
+                settings = BrowserSettings(homepage = "https://home.example"),
+            ),
+        )
+        assertEquals(listOf(f.tabId to "https://home.example"), f.web.loadedUrls)
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(ShortcutLimitExtra + 1) { last = f.vm.messages.first() }
@@ -628,6 +788,14 @@ private class FakeStore(initial: BrowserStoreState) : BrowserStore {
 
     override suspend fun updateHistory(transform: (List<HistoryEntry>) -> List<HistoryEntry>) {
         _state.update { it.copy(history = transform(it.history)) }
+    }
+
+    override suspend fun updateTabs(tabs: List<SavedTab>, currentIndex: Int) {
+        _state.update { it.copy(tabs = tabs, currentTabIndex = currentIndex) }
+    }
+
+    fun push(state: BrowserStoreState) {
+        _state.value = state
     }
 }
 

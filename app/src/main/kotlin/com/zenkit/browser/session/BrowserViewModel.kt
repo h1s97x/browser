@@ -13,6 +13,7 @@ import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.DownloadUrls
 import com.zenkit.browser.domain.HistoryOps
+import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ShortcutOps
 import com.zenkit.browser.domain.ThemeMode
@@ -56,6 +57,15 @@ class BrowserViewModel(
     private var appliedTextZoom: Int? = null
     private var initialHomepageApplied = false
 
+    /** 首次从本地快照恢复标签页后置位，之后不再恢复。 */
+    private var tabsRestored = false
+
+    /** 数据加载完成前用户已操作过标签页：迟到的旧快照不再覆盖当前会话。 */
+    private var tabsTouched = false
+
+    /** 从快照恢复、尚未创建 WebView 的标签页：首次切换到该标签时再加载。 */
+    private val pendingTabLoads = mutableSetOf<String>()
+
     init {
         webController.listener = this
         store.state
@@ -78,6 +88,15 @@ class BrowserViewModel(
             appliedTextZoom = zoom
             webController.setTextZoom(zoom)
         }
+        if (snapshot.loaded && !tabsRestored) {
+            tabsRestored = true
+            val restored = snapshot.tabs.take(MAX_TABS)
+            if (!tabsTouched && restored.isNotEmpty()) {
+                // 从上次会话恢复标签页，不再自动加载主页
+                initialHomepageApplied = true
+                restoreTabs(restored, snapshot.currentTabIndex)
+            }
+        }
         if (snapshot.loaded && !initialHomepageApplied) {
             initialHomepageApplied = true
             val state = _uiState.value
@@ -87,6 +106,20 @@ class BrowserViewModel(
             ) {
                 loadInTab(tab.id, snapshot.settings.homepage)
             }
+        }
+    }
+
+    /** 用本地快照替换当前标签页：选中标签立即加载，其余标签首次切换时再加载。 */
+    private fun restoreTabs(saved: List<SavedTab>, currentIndex: Int) {
+        val tabs = saved.map { BrowserTab(id = idGen(), url = it.url.trim(), title = it.title) }
+        if (tabs.isEmpty()) return
+        val index = currentIndex.coerceIn(0, tabs.lastIndex)
+        val current = tabs[index]
+        pendingTabLoads.clear()
+        tabs.forEach { tab -> if (!tab.isHome) pendingTabLoads += tab.id }
+        _uiState.update { it.copy(tabs = tabs, currentTabId = current.id) }
+        if (!current.isHome) {
+            loadInTab(current.id, current.url, persist = false)
         }
     }
 
@@ -102,15 +135,17 @@ class BrowserViewModel(
         loadInTab(tab.id, url)
     }
 
-    private fun loadInTab(tabId: String, rawUrl: String) {
+    private fun loadInTab(tabId: String, rawUrl: String, persist: Boolean = true) {
         val url = rawUrl.trim()
         if (url.isEmpty()) return
         val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        pendingTabLoads.remove(tabId)
         failedTabs.remove(tabId)
         if (!webController.loadUrl(tabId, url)) {
             emitMessage("无法加载网页：系统 WebView 不可用")
             return
         }
+        tabsTouched = true
         updateTab(tabId) {
             it.copy(
                 url = url,
@@ -120,6 +155,7 @@ class BrowserViewModel(
                 error = null,
             )
         }
+        if (persist) persistTabs()
     }
 
     fun goBack(): Boolean {
@@ -153,11 +189,14 @@ class BrowserViewModel(
 
     fun goHome() {
         val tab = _uiState.value.currentTab ?: return
+        tabsTouched = true
+        pendingTabLoads.remove(tab.id)
         webController.destroyTab(tab.id)
         failedTabs.remove(tab.id)
         if (_uiState.value.jsDialog?.tabId == tab.id) _uiState.update { it.copy(jsDialog = null) }
         updateTab(tab.id) { BrowserTab(id = it.id) }
         maybeLoadHomepage(tab.id)
+        persistTabs()
     }
 
     private fun maybeLoadHomepage(tabId: String) {
@@ -187,6 +226,7 @@ class BrowserViewModel(
         val clean = title.trim()
         if (clean.isEmpty()) return
         updateTab(tabId) { it.copy(title = clean) }
+        persistTabs()
     }
 
     override fun onPageFinished(tabId: String, url: String, canGoBack: Boolean, canGoForward: Boolean) {
@@ -202,6 +242,7 @@ class BrowserViewModel(
                 error = if (failed) tab.error else null,
             )
         }
+        persistTabs()
         if (failed) return
         val state = _uiState.value
         if (state.incognito) return
@@ -229,6 +270,7 @@ class BrowserViewModel(
                 canGoForward = webController.canGoForward(tabId),
             )
         }
+        persistTabs()
     }
 
     override fun onDownloadRequested(
@@ -290,8 +332,10 @@ class BrowserViewModel(
             return false
         }
         val tab = BrowserTab(id = idGen())
+        tabsTouched = true
         _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
         loadInTab(tab.id, target)
+        persistTabs()
         return true
     }
 
@@ -302,20 +346,30 @@ class BrowserViewModel(
             return
         }
         val tab = BrowserTab(id = idGen())
+        tabsTouched = true
         _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
         maybeLoadHomepage(tab.id)
+        persistTabs()
     }
 
     fun switchTab(tabId: String) {
-        _uiState.update { state ->
-            if (state.tabs.none { it.id == tabId }) state else state.copy(currentTabId = tabId)
+        val state = _uiState.value
+        val tab = state.tabs.firstOrNull { it.id == tabId } ?: return
+        tabsTouched = true
+        _uiState.update { it.copy(currentTabId = tabId) }
+        // 从本地快照恢复但尚未加载的标签页，首次切换过来时再加载
+        if (pendingTabLoads.remove(tabId) && !tab.isHome) {
+            loadInTab(tabId, tab.url)
         }
+        persistTabs()
     }
 
     fun closeTab(tabId: String) {
         val state = _uiState.value
         val index = state.tabs.indexOfFirst { it.id == tabId }
         if (index < 0) return
+        tabsTouched = true
+        pendingTabLoads.remove(tabId)
         webController.destroyTab(tabId)
         failedTabs.remove(tabId)
         if (state.jsDialog?.tabId == tabId) _uiState.update { it.copy(jsDialog = null) }
@@ -324,6 +378,7 @@ class BrowserViewModel(
             val fresh = BrowserTab(id = idGen())
             _uiState.update { it.copy(tabs = listOf(fresh), currentTabId = fresh.id) }
             maybeLoadHomepage(fresh.id)
+            persistTabs()
             return
         }
         val newCurrentId = if (state.currentTabId == tabId) {
@@ -332,6 +387,7 @@ class BrowserViewModel(
             state.currentTabId
         }
         _uiState.update { it.copy(tabs = remaining, currentTabId = newCurrentId) }
+        persistTabs()
     }
 
     // ---------- 书签 ----------
@@ -507,6 +563,17 @@ class BrowserViewModel(
 
     private fun emitMessage(text: String) {
         messageChannel.trySend(text)
+    }
+
+    /** 把当前标签页列表与选中下标写入本地快照；数据未加载或无痕模式下不写入。 */
+    private fun persistTabs() {
+        val state = _uiState.value
+        if (!state.loaded || state.incognito) return
+        val saved = state.tabs.map { SavedTab(url = it.url, title = it.title) }
+        val index = state.tabs.indexOfFirst { it.id == state.currentTabId }.coerceAtLeast(0)
+        viewModelScope.launch {
+            store.updateTabs(saved, index)
+        }
     }
 
     private fun updateTab(tabId: String, transform: (BrowserTab) -> BrowserTab) {

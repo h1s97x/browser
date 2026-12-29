@@ -62,4 +62,31 @@ class BrowserStateCodecTest {
         assertEquals(value, BrowserStateCodec.unescape(escaped))
         assertEquals("plain%zz", BrowserStateCodec.unescape("plain%zz"))
     }
+
+    @Test
+    fun tabsRoundTripIncludingHomeTabAndSpecialCharacters() {
+        val tabs = listOf(
+            SavedTab(url = "https://a.com/?q=1|2", title = "标题|带竖线"),
+            SavedTab(url = "", title = ""),
+            SavedTab(url = "https://b.com", title = "100%\n换行"),
+        )
+        val encoded = BrowserStateCodec.encodeTabs(tabs)
+        assertEquals("v1", encoded.lines().first())
+        assertEquals(tabs, BrowserStateCodec.decodeTabs(encoded))
+    }
+
+    @Test
+    fun tabsDecodeHandlesEmptyAndMalformedInput() {
+        assertTrue(BrowserStateCodec.decodeTabs(null).isEmpty())
+        assertTrue(BrowserStateCodec.decodeTabs("").isEmpty())
+        assertTrue(BrowserStateCodec.decodeTabs("v2\na|b").isEmpty())
+        assertEquals(
+            listOf(SavedTab(url = "", title = "")),
+            BrowserStateCodec.decodeTabs("v1\n|"),
+        )
+        assertEquals(
+            listOf(SavedTab(url = "https://ok.com", title = "OK")),
+            BrowserStateCodec.decodeTabs("v1\nbroken-line\nhttps://ok.com|OK"),
+        )
+    }
 }

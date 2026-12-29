@@ -12,6 +12,7 @@ import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.BrowserStateCodec
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.domain.ThemeMode
@@ -64,6 +65,13 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         }
     }
 
+    override suspend fun updateTabs(tabs: List<SavedTab>, currentIndex: Int) {
+        appContext.browserPreferences.edit { prefs ->
+            prefs[Keys.TABS] = BrowserStateCodec.encodeTabs(tabs)
+            prefs[Keys.TABS_CURRENT_INDEX] = currentIndex.coerceAtLeast(0)
+        }
+    }
+
     private fun Preferences.readShortcuts(): List<Shortcut> =
         this[Keys.SHORTCUTS]?.let { BrowserStateCodec.decodeShortcuts(it) } ?: DefaultShortcuts.items
 
@@ -77,6 +85,8 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         shortcuts = readShortcuts(),
         bookmarks = BrowserStateCodec.decodeBookmarks(this[Keys.BOOKMARKS]),
         history = BrowserStateCodec.decodeHistory(this[Keys.HISTORY]),
+        tabs = BrowserStateCodec.decodeTabs(this[Keys.TABS]),
+        currentTabIndex = this[Keys.TABS_CURRENT_INDEX] ?: 0,
         loaded = true,
     )
 
@@ -88,5 +98,7 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         val SHORTCUTS = stringPreferencesKey("shortcuts")
         val BOOKMARKS = stringPreferencesKey("bookmarks")
         val HISTORY = stringPreferencesKey("history")
+        val TABS = stringPreferencesKey("tabs")
+        val TABS_CURRENT_INDEX = intPreferencesKey("tabs_current_index")
     }
 }

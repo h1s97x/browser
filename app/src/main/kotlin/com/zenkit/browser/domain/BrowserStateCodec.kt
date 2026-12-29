@@ -1,7 +1,7 @@
 package com.zenkit.browser.domain
 
 /**
- * 书签 / 历史 / 快捷入口的 DataStore 字符串编解码。
+ * 书签 / 历史 / 快捷入口 / 标签页的 DataStore 字符串编解码。
  *
  * 格式：首行版本号 `v1`，其后每行一条记录，字段用 `|` 分隔；
  * 字段内的 `%`、`|`、换行、回车分别转义为 `%25`、`%7C`、`%0A`、`%0D`。
@@ -44,6 +44,13 @@ object BrowserStateCodec {
                 HistoryEntry(id = f[0], title = f[1], url = f[2], visitedAt = visitedAt)
             }
         }
+
+    /** 标签页快照：每行 `url|title`；url 为空表示内置主页。 */
+    fun encodeTabs(items: List<SavedTab>): String =
+        encode(items.map { listOf(it.url, it.title) })
+
+    fun decodeTabs(raw: String?): List<SavedTab> =
+        parse(raw, 2).map { f -> SavedTab(url = f[0], title = f[1]) }
 
     private fun encode(lines: List<List<String>>): String =
         (listOf(VERSION) + lines.map { fields -> fields.joinToString(SEPARATOR) { escape(it) } })
