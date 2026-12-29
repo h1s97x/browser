@@ -24,7 +24,7 @@ Android 轻量浏览器，包名 `com.zenkit.browser`，全简体中文界面。
 ## 安装与构建
 
 - 需要 JDK 17+ 与 Android SDK。
-- 依赖本地共享库 zenkit-common，构建前需先将其发布到本地 Maven 仓库或按项目配置传入其路径。
+- 依赖共享库 zenkit-common（JitPack 坐标 `com.github.h1s97x:common:v0.1.0`，仓库 `https://jitpack.io`，首次解析需要联网）；本地有 zenkit-common 源码时可加 `-PzenkitCommonPath=<zenkit-common 路径>` 以源码方式构建。
 - 构建安装包：`./gradlew :app:assembleDebug`，产物为 `app/build/outputs/apk/debug/app-debug.apk`。
 - 运行单元测试：`./gradlew :app:testDebugUnitTest`。
 
