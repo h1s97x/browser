@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 冷启动窗口底色：与浅色主题渐变顶部一致，避免启动瞬间闪白 / 闪黑。 -->
+    <color name="browser_window_background">#F5F6FA</color>
+</resources>
