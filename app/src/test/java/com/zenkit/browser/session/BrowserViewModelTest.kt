@@ -1479,6 +1479,57 @@ class BrowserViewModelTest {
         assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
     }
 
+    @Test
+    fun recentlyClosedIsPersistedAndRestoredOnNextLaunch() = runTest {
+        val f = Fixture()
+        val id1 = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onReceivedTitle(id1, "站点 A")
+        f.vm.closeTab(id1)
+        val persisted = f.store.current.recentlyClosed
+        val closed = persisted.single()
+        assertEquals("https://a.com", closed.url)
+        assertEquals("站点 A", closed.title)
+        assertEquals(f.vm.uiState.value.recentlyClosed, persisted)
+
+        // 重启（新 ViewModel 读取同一份快照）后列表仍在；恢复后同步从存储移除
+        val next = Fixture(BrowserStoreState(loaded = true, recentlyClosed = persisted))
+        assertEquals(persisted, next.vm.uiState.value.recentlyClosed)
+        assertTrue(next.vm.restoreClosedTab(closed.id))
+        assertTrue(next.store.current.recentlyClosed.isEmpty())
+        assertEquals("https://a.com", next.vm.uiState.value.currentTab!!.url)
+
+        // 数据迟加载时在 loaded 快照到达后恢复
+        val lazy = Fixture(BrowserStoreState(loaded = false))
+        assertTrue(lazy.vm.uiState.value.recentlyClosed.isEmpty())
+        lazy.store.push(BrowserStoreState(loaded = true, recentlyClosed = persisted))
+        assertEquals(persisted, lazy.vm.uiState.value.recentlyClosed)
+    }
+
+    @Test
+    fun incognitoClearsPersistedRecentlyClosed() = runTest {
+        val f = Fixture()
+        val id1 = f.tabId
+        f.vm.onAddressSubmit("https://normal.example")
+        f.vm.closeTab(id1)
+        assertEquals(1, f.store.current.recentlyClosed.size)
+
+        // 进入无痕同时清空持久化列表，重启也不会复活
+        f.vm.toggleIncognito()
+        assertTrue(f.store.current.recentlyClosed.isEmpty())
+
+        // 无痕期间关闭的标签不写入持久化
+        val secretTab = f.tabId
+        f.vm.onAddressSubmit("https://secret.example")
+        f.vm.closeTab(secretTab)
+        assertTrue(f.store.current.recentlyClosed.isEmpty())
+        f.vm.toggleIncognito()
+        assertTrue(f.store.current.recentlyClosed.isEmpty())
+
+        val next = Fixture(BrowserStoreState(loaded = true, recentlyClosed = f.store.current.recentlyClosed))
+        assertTrue(next.vm.uiState.value.recentlyClosed.isEmpty())
+    }
+
     // ---------- 隐私拦截 ----------
 
     @Test
