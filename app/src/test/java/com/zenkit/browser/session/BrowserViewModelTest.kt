@@ -140,20 +140,107 @@ class BrowserViewModelTest {
     @Test
     fun incognitoSkipsHistoryWrites() = runTest {
         val f = Fixture()
-        val tabId = f.tabId
+        val normalTabId = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
         f.vm.toggleIncognito()
         assertTrue(f.vm.uiState.value.incognito)
-        assertEquals("已开启无痕模式：浏览不会写入历史记录", f.vm.messages.first())
+        assertEquals("已开启无痕模式：已隔离 Cookie、缓存与本地存储", f.vm.messages.first())
+        assertEquals(listOf(normalTabId), f.web.destroyed)
+        assertTrue(f.web.startIncognitoCalls.single().first() == "https://a.com")
+        assertEquals(1, f.web.startIncognitoCalls.single().count { it == "https://a.com" })
+        // 无痕会话从全新的主页标签开始，不复用普通会话的标签与 WebView
+        val incognitoTabId = f.tabId
+        assertNotEquals(normalTabId, incognitoTabId)
+        assertEquals(1, f.vm.uiState.value.tabs.size)
+        assertTrue(f.vm.uiState.value.currentTab!!.isHome)
 
-        f.vm.onAddressSubmit("https://a.com")
-        f.web.listener!!.onPageFinished(tabId, "https://a.com", false, false)
+        f.vm.onAddressSubmit("https://secret.example")
+        f.web.listener!!.onPageFinished(incognitoTabId, "https://secret.example", false, false)
         assertTrue(f.vm.uiState.value.history.isEmpty())
+        // 无痕期间不覆盖普通会话的标签页快照
+        assertEquals(listOf(SavedTab(url = "https://a.com", title = "")), f.store.current.tabs)
 
         f.vm.toggleIncognito()
-        assertEquals("已关闭无痕模式", f.vm.messages.first())
+        assertEquals("已关闭无痕模式：已恢复普通会话数据", f.vm.messages.first())
+        assertEquals(1, f.web.stopIncognitoCalls)
+        assertTrue(f.web.destroyed.contains(incognitoTabId))
+        val restored = f.vm.uiState.value
+        assertFalse(restored.incognito)
+        assertEquals(listOf("https://a.com"), restored.tabs.map { it.url })
+        assertEquals("https://a.com", restored.currentTab!!.url)
         f.vm.onAddressSubmit("https://b.com")
-        f.web.listener!!.onPageFinished(tabId, "https://b.com", false, false)
+        f.web.listener!!.onPageFinished(f.tabId, "https://b.com", false, false)
         assertEquals(listOf("https://b.com"), f.vm.uiState.value.history.map { it.url })
+    }
+
+    @Test
+    fun incognitoSnapshotsCandidateSitesAndRestoresTabsAfterExit() {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                settings = BrowserSettings(homepage = "https://home.example/start"),
+                bookmarks = listOf(
+                    com.zenkit.browser.domain.Bookmark("b1", "B", "https://bookmark.example/page", 1L),
+                ),
+                history = listOf(
+                    HistoryEntry("h1", "H", "https://history.example/x", 1L),
+                ),
+            ),
+        )
+        f.vm.onAddressSubmit("https://a.com/1")
+        val firstTabId = f.tabId
+        f.vm.openInNewTab("https://b.com/2")
+        val secondTabId = f.tabId
+        assertEquals(2, f.vm.uiState.value.tabs.size)
+
+        f.vm.toggleIncognito()
+        // 快照来源覆盖标签 / 历史 / 书签 / 快捷入口 / 主页，统一归一化为 scheme://host 并去重
+        val snapshotUrls = f.web.startIncognitoCalls.single()
+        assertTrue(snapshotUrls.containsAll(listOf("https://a.com", "https://home.example")))
+        assertTrue(snapshotUrls.contains("https://history.example"))
+        assertTrue(snapshotUrls.contains("https://bookmark.example"))
+        assertEquals(snapshotUrls.size, snapshotUrls.toSet().size)
+        assertTrue(f.web.destroyed.containsAll(listOf(firstTabId, secondTabId)))
+        assertEquals(listOf(firstTabId, secondTabId), f.web.destroyed.take(2))
+
+        f.vm.toggleIncognito()
+        val state = f.vm.uiState.value
+        assertEquals(2, state.tabs.size)
+        assertEquals(listOf("https://a.com/1", "https://b.com/2"), state.tabs.map { it.url })
+        // 退出后恢复进入前选中的第二个标签，并立即加载它，其余标签保持懒加载
+        assertEquals("https://b.com/2", state.currentTab!!.url)
+        assertEquals(listOf(f.tabId to "https://b.com/2"), f.web.loadedUrls.takeLast(1))
+        assertEquals(listOf("https://a.com/1", "https://b.com/2"), f.store.current.tabs.map { it.url })
+        assertEquals(1, f.store.current.currentTabIndex)
+    }
+
+    @Test
+    fun incognitoExitRestoresHomeTabWithoutLoading() {
+        val f = Fixture()
+        assertEquals(1, f.vm.uiState.value.tabs.size)
+        f.vm.toggleIncognito()
+        f.vm.toggleIncognito()
+        val state = f.vm.uiState.value
+        assertEquals(1, state.tabs.size)
+        assertTrue(state.currentTab!!.isHome)
+        assertTrue(f.web.loadedUrls.isEmpty())
+    }
+
+    @Test
+    fun initRecoversInterruptedIncognitoSession() {
+        val f = Fixture()
+        assertEquals(1, f.web.recoverIncognitoCalls)
+    }
+
+    @Test
+    fun setIncognitoWithSameValueIsNoOp() {
+        val f = Fixture()
+        f.vm.setIncognito(false)
+        assertTrue(f.web.startIncognitoCalls.isEmpty())
+        assertEquals(0, f.web.stopIncognitoCalls)
+        f.vm.toggleIncognito()
+        f.vm.setIncognito(true)
+        assertEquals(1, f.web.startIncognitoCalls.size)
     }
 
     @Test
@@ -1176,6 +1263,22 @@ private class FakeWebController : BrowserWebController {
 
     override fun clearBrowsingData() {
         clearBrowsingDataCalls++
+    }
+
+    val startIncognitoCalls = mutableListOf<List<String>>()
+    var stopIncognitoCalls = 0
+    var recoverIncognitoCalls = 0
+
+    override fun startIncognitoSession(candidateUrls: List<String>) {
+        startIncognitoCalls += candidateUrls
+    }
+
+    override fun stopIncognitoSession() {
+        stopIncognitoCalls++
+    }
+
+    override fun recoverIncognitoSessionIfNeeded() {
+        recoverIncognitoCalls++
     }
 }
 

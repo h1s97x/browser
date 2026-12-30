@@ -11,6 +11,7 @@ import com.zenkit.browser.data.Downloader
 import com.zenkit.browser.domain.AddressResolver
 import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserFontSize
+import com.zenkit.browser.domain.CookieSnapshot
 import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadUrls
 import com.zenkit.browser.domain.HistoryOps
@@ -67,7 +68,13 @@ class BrowserViewModel(
     /** 从快照恢复、尚未创建 WebView 的标签页：首次切换到该标签时再加载。 */
     private val pendingTabLoads = mutableSetOf<String>()
 
+    /** 进入无痕前的普通会话标签页快照：退出无痕时恢复（无痕期间不写本地标签快照）。 */
+    private var normalTabsBackup: List<SavedTab> = emptyList()
+    private var normalTabIndexBackup = 0
+
     init {
+        // 若上次进程在无痕会话中被回收，先清理残留无痕数据并恢复普通 Cookie 快照
+        webController.recoverIncognitoSessionIfNeeded()
         webController.listener = this
         downloader.setOnDownloadFinished { finished -> onDownloadFinished(finished) }
         store.state
@@ -517,11 +524,81 @@ class BrowserViewModel(
 
     fun toggleIncognito() = setIncognito(!_uiState.value.incognito)
 
+    /**
+     * 切换无痕模式。WebView 的 Cookie / 缓存 / 本地存储是应用级单例，
+     * 因此采用「独立无痕会话」：进入时快照普通 Cookie 后清空全局数据并换一整套全新标签，
+     * 退出时清空无痕数据并写回普通 Cookie 与普通标签页，保证两边互不串数据。
+     */
     fun setIncognito(enabled: Boolean) {
         if (_uiState.value.incognito == enabled) return
-        _uiState.update { it.copy(incognito = enabled) }
-        emitMessage(if (enabled) "已开启无痕模式：浏览不会写入历史记录" else "已关闭无痕模式")
+        if (enabled) enterIncognito() else exitIncognito()
     }
+
+    private fun enterIncognito() {
+        val state = _uiState.value
+        normalTabsBackup = state.tabs.map { SavedTab(url = it.url, title = it.title) }
+        normalTabIndexBackup = state.tabs.indexOfFirst { it.id == state.currentTabId }.coerceAtLeast(0)
+        webController.startIncognitoSession(incognitoCandidateUrls(state))
+        // 销毁普通会话的 WebView，无痕会话从一个全新的主页标签开始
+        state.tabs.forEach { webController.destroyTab(it.id) }
+        failedTabs.clear()
+        pendingTabLoads.clear()
+        val fresh = BrowserTab(id = idGen())
+        _uiState.update {
+            it.copy(
+                incognito = true,
+                tabs = listOf(fresh),
+                currentTabId = fresh.id,
+                jsDialog = null,
+                findInPage = FindInPageState(),
+            )
+        }
+        tabsTouched = true
+        initialHomepageApplied = true
+        emitMessage("已开启无痕模式：已隔离 Cookie、缓存与本地存储")
+    }
+
+    private fun exitIncognito() {
+        val state = _uiState.value
+        val backup = normalTabsBackup.ifEmpty { listOf(SavedTab(url = "", title = "")) }
+        val index = normalTabIndexBackup.coerceIn(0, backup.lastIndex)
+        // 先清理无痕数据并恢复普通 Cookie 快照（此时无痕页面仍在，可一并清理其磁盘缓存）
+        webController.stopIncognitoSession()
+        state.tabs.forEach { webController.destroyTab(it.id) }
+        failedTabs.clear()
+        pendingTabLoads.clear()
+        normalTabsBackup = emptyList()
+        normalTabIndexBackup = 0
+        val tabs = backup.map { BrowserTab(id = idGen(), url = it.url.trim(), title = it.title) }
+        val current = tabs[index]
+        tabs.forEach { tab -> if (!tab.isHome) pendingTabLoads += tab.id }
+        _uiState.update {
+            it.copy(
+                incognito = false,
+                tabs = tabs,
+                currentTabId = current.id,
+                jsDialog = null,
+                findInPage = FindInPageState(),
+            )
+        }
+        if (!current.isHome) {
+            loadInTab(current.id, current.url, persist = false)
+        }
+        persistTabs()
+        emitMessage("已关闭无痕模式：已恢复普通会话数据")
+    }
+
+    /** 进入无痕前收集需要快照 Cookie 的站点来源：当前标签、历史、书签、快捷入口与主页。 */
+    private fun incognitoCandidateUrls(state: BrowserUiState): List<String> =
+        CookieSnapshot.cookieUrls(
+            buildList {
+                addAll(state.tabs.map { it.url })
+                addAll(state.history.map { it.url })
+                addAll(state.bookmarks.map { it.url })
+                addAll(state.shortcuts.map { it.url })
+                add(state.settings.homepage)
+            },
+        ).take(MAX_COOKIE_SNAPSHOT_SITES)
 
     // ---------- 设置 ----------
 
@@ -703,6 +780,9 @@ class BrowserViewModel(
 
     companion object {
         const val MAX_TABS = 20
+
+        /** 进入无痕会话时最多快照的站点数量，避免历史过多时启动耗时。 */
+        private const val MAX_COOKIE_SNAPSHOT_SITES = 100
 
         /** 供 MainActivity 通过 viewModels 委托创建实例（与其它 ZenKit 应用一致的写法）。 */
         fun factory(

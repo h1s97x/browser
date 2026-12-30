@@ -19,7 +19,7 @@
     <!-- 地址栏与主界面 -->
     <string name="address_placeholder">搜索或输入网址</string>
     <string name="menu_desc">菜单</string>
-    <string name="incognito_banner">无痕模式 · 不记录浏览历史</string>
+    <string name="incognito_banner">无痕模式 · 已隔离 Cookie、缓存与本地存储</string>
     <string name="menu_bookmarks">书签</string>
     <string name="menu_history">历史记录</string>
     <string name="menu_downloads">下载</string>
@@ -127,7 +127,7 @@
     <string name="settings_theme_title">深色模式</string>
     <string name="settings_theme_desc">跟随系统或手动切换浅色 / 深色</string>
     <string name="settings_incognito_title">无痕模式</string>
-    <string name="settings_incognito_desc">开启后不记录浏览历史</string>
+    <string name="settings_incognito_desc">开启后隔离 Cookie、缓存与本地存储，不记录浏览历史</string>
     <string name="settings_clear_data_title">清除缓存与 Cookie</string>
     <string name="settings_clear_data_desc">清除网页缓存、Cookie 与网站本地存储</string>
     <string name="settings_clear_data_confirm_title">清除缓存与 Cookie？</string>
