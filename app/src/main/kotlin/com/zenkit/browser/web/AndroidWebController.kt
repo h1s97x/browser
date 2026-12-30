@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
@@ -22,12 +25,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.zenkit.browser.domain.CookieSnapshot
 import com.zenkit.browser.domain.CookieSnapshotEntry
+import com.zenkit.browser.domain.InlineDownloads
 import com.zenkit.browser.domain.PagePermissionDecision
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.PagePermissionType
 import com.zenkit.browser.domain.PagePermissions
 import com.zenkit.browser.session.JsDialogRequest
 import com.zenkit.browser.session.JsDialogType
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -51,6 +57,9 @@ class AndroidWebController(context: Context) : BrowserWebController {
     private var pendingFileRequest: PendingFileRequest? = null
     private var permissionSeq = 0L
     private val pendingPermissions = mutableMapOf<String, PendingPermission>()
+    private var blobRequestSeq = 0L
+    private val pendingBlobRequests = mutableMapOf<String, PendingBlobRequest>()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private data class PendingJsDialog(val tabId: String, val result: JsResult)
     private data class PendingFileRequest(val id: Long, val callback: ValueCallback<Array<Uri>>)
@@ -58,6 +67,15 @@ class AndroidWebController(context: Context) : BrowserWebController {
         val tabId: String,
         val allow: () -> Unit,
         val deny: () -> Unit,
+    )
+
+    private class PendingBlobRequest(
+        val tabId: String,
+        val contentDisposition: String?,
+        val fallbackMimeType: String?,
+        val buffer: ByteArrayOutputStream = ByteArrayOutputStream(),
+        var mimeType: String? = null,
+        var timeout: Runnable? = null,
     )
 
     override var listener: BrowserWebListener? = null
@@ -108,6 +126,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
     override fun destroyTab(tabId: String) {
         cancelJsDialogs(tabId)
         cancelPermissionsForTab(tabId)
+        cancelBlobRequestsForTab(tabId)
         val webView = webViews.remove(tabId) ?: return
         (webView.parent as? ViewGroup)?.removeView(webView)
         try {
@@ -125,7 +144,152 @@ class AndroidWebController(context: Context) : BrowserWebController {
         cancelAllJsDialogs()
         cancelPendingFileRequest()
         cancelAllPermissions()
+        cancelAllBlobRequests()
         webViews.keys.toList().forEach { destroyTab(it) }
+    }
+
+    override fun fetchBlobDownload(
+        tabId: String,
+        url: String,
+        contentDisposition: String?,
+        mimeType: String?,
+    ): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
+        val webView = webViews[tabId] ?: return false
+        val requestId = "blob-${++blobRequestSeq}"
+        val pending = PendingBlobRequest(tabId, contentDisposition, mimeType)
+        val timeout = Runnable { finishBlobFailed(requestId, BLOB_TIMEOUT_MESSAGE) }
+        pending.timeout = timeout
+        pendingBlobRequests[requestId] = pending
+        mainHandler.postDelayed(timeout, BLOB_TIMEOUT_MS)
+        return try {
+            webView.evaluateJavascript(buildBlobFetchScript(requestId, url), null)
+            true
+        } catch (_: Throwable) {
+            mainHandler.removeCallbacks(timeout)
+            pendingBlobRequests.remove(requestId)
+            false
+        }
+    }
+
+    /** 读取 blob 的脚本：fetch -> blob -> 按 256 KB 切片 FileReader.readAsDataURL -> 桥接回传 base64 分片。 */
+    private fun buildBlobFetchScript(requestId: String, url: String): String {
+        val rid = JSONObject.quote(requestId)
+        val target = JSONObject.quote(url)
+        val maxBytes = InlineDownloads.MAX_BYTES
+        return """
+            (function(){
+              var rid = $rid;
+              var bridge = window.ZenKitDownloadBridge;
+              if (!bridge) { return; }
+              fetch($target).then(function(res){ return res.blob(); }).then(function(blob){
+                if (blob.size > $maxBytes) { bridge.onBlobFailed(rid, 'TOO_LARGE'); return; }
+                bridge.onBlobMeta(rid, blob.type || "", blob.size);
+                var chunk = 262144;
+                var offset = 0;
+                function next(){
+                  if (offset >= blob.size) { bridge.onBlobDone(rid); return; }
+                  var end = Math.min(offset + chunk, blob.size);
+                  var reader = new FileReader();
+                  reader.onload = function(){
+                    var data = String(reader.result);
+                    var idx = data.indexOf(',');
+                    bridge.onBlobChunk(rid, idx >= 0 ? data.substring(idx + 1) : data);
+                    offset = end;
+                    next();
+                  };
+                  reader.onerror = function(){ bridge.onBlobFailed(rid, 'BLOB_READ_ERROR'); };
+                  reader.readAsDataURL(blob.slice(offset, end));
+                }
+                next();
+              }).catch(function(e){
+                bridge.onBlobFailed(rid, (e && e.message) ? String(e.message) : 'BLOB_READ_ERROR');
+              });
+            })();
+        """.trimIndent()
+    }
+
+    /** 暴露给网页脚本的下载桥（仅用于把当前页面里 blob: 内容分片传回原生侧）。 */
+    private inner class DownloadBridge {
+        @JavascriptInterface
+        fun onBlobMeta(rid: String?, mime: String?, size: Double) {
+            mainHandler.post {
+                val id = rid ?: return@post
+                val pending = pendingBlobRequests[id] ?: return@post
+                pending.mimeType = mime
+                if (size > InlineDownloads.MAX_BYTES) finishBlobFailed(id, InlineDownloads.TOO_LARGE_MESSAGE)
+            }
+        }
+
+        @JavascriptInterface
+        fun onBlobChunk(rid: String?, base64: String?) {
+            mainHandler.post {
+                val id = rid ?: return@post
+                val pending = pendingBlobRequests[id] ?: return@post
+                val decoded = try {
+                    Base64.decode(base64.orEmpty(), Base64.DEFAULT)
+                } catch (_: IllegalArgumentException) {
+                    finishBlobFailed(id, BLOB_READ_ERROR_MESSAGE)
+                    return@post
+                }
+                if (pending.buffer.size() + decoded.size > InlineDownloads.MAX_BYTES) {
+                    finishBlobFailed(id, InlineDownloads.TOO_LARGE_MESSAGE)
+                    return@post
+                }
+                pending.buffer.write(decoded)
+            }
+        }
+
+        @JavascriptInterface
+        fun onBlobDone(rid: String?) {
+            mainHandler.post {
+                val id = rid ?: return@post
+                val pending = pendingBlobRequests.remove(id) ?: return@post
+                pending.timeout?.let { mainHandler.removeCallbacks(it) }
+                val mime = pending.mimeType?.takeIf { it.isNotBlank() } ?: pending.fallbackMimeType
+                listener?.onBlobDownloadReady(
+                    pending.tabId,
+                    id,
+                    mime,
+                    pending.contentDisposition,
+                    pending.buffer.toByteArray(),
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun onBlobFailed(rid: String?, reason: String?) {
+            mainHandler.post {
+                val id = rid ?: return@post
+                finishBlobFailed(id, mapBlobFailure(reason))
+            }
+        }
+    }
+
+    private fun mapBlobFailure(reason: String?): String = when (reason) {
+        TOO_LARGE_TOKEN -> InlineDownloads.TOO_LARGE_MESSAGE
+        BLOB_READ_ERROR_TOKEN, null, "" -> BLOB_READ_ERROR_MESSAGE
+        else -> "读取 blob 内容失败：$reason"
+    }
+
+    private fun finishBlobFailed(requestId: String, message: String) {
+        val pending = pendingBlobRequests.remove(requestId) ?: return
+        pending.timeout?.let { mainHandler.removeCallbacks(it) }
+        listener?.onBlobDownloadFailed(pending.tabId, requestId, message)
+    }
+
+    private fun cancelBlobRequestsForTab(tabId: String) {
+        val ids = pendingBlobRequests.filterValues { it.tabId == tabId }.keys.toList()
+        ids.forEach { id ->
+            pendingBlobRequests.remove(id)?.timeout?.let { mainHandler.removeCallbacks(it) }
+        }
+    }
+
+    private fun cancelAllBlobRequests() {
+        pendingBlobRequests.values.forEach { pending ->
+            pending.timeout?.let { mainHandler.removeCallbacks(it) }
+        }
+        pendingBlobRequests.clear()
     }
 
     override fun resolvePermissionRequest(tabId: String, requestId: String, allow: Boolean) {
@@ -383,7 +547,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
         return webView
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     @Suppress("DEPRECATION")
     private fun configure(webView: WebView, tabId: String) {
         webView.settings.apply {
@@ -534,8 +698,14 @@ class AndroidWebController(context: Context) : BrowserWebController {
                     tabId = tabId,
                     origin = PagePermissions.originLabel(origin),
                     types = listOf(PagePermissionType.LOCATION),
-                    allow = { runCatching { callback.invoke(origin, true, false) }; Unit },
-                    deny = { runCatching { callback.invoke(origin, false, false) }; Unit },
+                    allow = {
+                        runCatching { callback.invoke(origin, true, false) }
+                        Unit
+                    },
+                    deny = {
+                        runCatching { callback.invoke(origin, false, false) }
+                        Unit
+                    },
                 )
             }
 
@@ -600,6 +770,8 @@ class AndroidWebController(context: Context) : BrowserWebController {
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             listener?.onDownloadRequested(tabId, url, userAgent, contentDisposition, mimeType)
         }
+        // 仅暴露只读分片回传桥给脚本，用于读取页面内 blob: 链接的字节内容
+        webView.addJavascriptInterface(DownloadBridge(), JS_BRIDGE_NAME)
         // 页内查找：findAllAsync 完成或 findNext 切换后回调当前序号与匹配总数
         webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
             listener?.onFindResult(tabId, activeMatchOrdinal, numberOfMatches)
@@ -640,5 +812,11 @@ class AndroidWebController(context: Context) : BrowserWebController {
     private companion object {
         const val KEY_INCOGNITO_ACTIVE = "incognito_active"
         const val KEY_INCOGNITO_SNAPSHOT = "normal_cookie_snapshot"
+        const val JS_BRIDGE_NAME = "ZenKitDownloadBridge"
+        const val TOO_LARGE_TOKEN = "TOO_LARGE"
+        const val BLOB_READ_ERROR_TOKEN = "BLOB_READ_ERROR"
+        const val BLOB_READ_ERROR_MESSAGE = "无法读取 blob 链接内容"
+        const val BLOB_TIMEOUT_MESSAGE = "读取 blob 内容超时"
+        const val BLOB_TIMEOUT_MS = 30_000L
     }
 }

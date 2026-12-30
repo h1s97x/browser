@@ -565,12 +565,92 @@ class BrowserViewModelTest {
         assertEquals(100L, f.vm.uiState.value.downloads.single().id)
 
         f.vm.onDownloadRequested(tabId, "blob:https://example.com/123", null, null, null)
-        assertEquals("暂不支持下载此类型链接（仅支持 http/https）", f.vm.messages.first())
+        assertEquals("下载失败：无法读取 blob 链接内容", f.vm.messages.first())
+        assertEquals(1, f.downloads.enqueued.size)
+        val blobCall = f.web.blobFetches.single()
+        assertEquals("blob:https://example.com/123", blobCall.url)
+
+        f.vm.onDownloadRequested(tabId, "ftp://example.com/file.zip", null, null, null)
+        assertEquals("暂不支持下载此类型链接（仅支持 http/https/data/blob）", f.vm.messages.first())
         assertEquals(1, f.downloads.enqueued.size)
 
         f.downloads.nextId = null
         f.vm.onDownloadRequested(tabId, "https://example.com/b.bin", null, null, null)
         assertEquals("下载失败：无法创建下载任务", f.vm.messages.first())
+    }
+
+    @Test
+    fun dataUrlDownloadSavesInlineAndRefreshesList() = runTest {
+        val f = Fixture()
+        f.vm.onDownloadRequested(
+            f.tabId,
+            "data:text/plain;base64,SGVsbG8=",
+            null,
+            "attachment; filename=\"hi.txt\"",
+            null,
+        )
+        assertEquals("已保存到下载：hi.txt", f.vm.messages.first())
+        val saved = f.downloads.inlineSaved.single()
+        assertEquals("hi.txt", saved.fileName)
+        assertEquals("text/plain", saved.mimeType)
+        assertEquals("Hello", saved.bytes.decodeToString())
+        assertEquals(listOf(-1L), f.vm.uiState.value.downloads.map { it.id })
+        assertTrue(f.vm.uiState.value.downloadsLoaded)
+
+        f.vm.onDownloadRequested(f.tabId, "data:,a%20b", null, null, null)
+        assertEquals("已保存到下载：download.txt", f.vm.messages.first())
+        assertEquals("a b", f.downloads.inlineSaved.last().bytes.decodeToString())
+    }
+
+    @Test
+    fun dataUrlDownloadErrorsAreReported() = runTest {
+        val f = Fixture()
+        f.vm.onDownloadRequested(f.tabId, "data:text/plain;base64", null, null, null)
+        assertEquals("下载失败：无法解析 data: 链接", f.vm.messages.first())
+
+        f.vm.onDownloadRequested(f.tabId, "data:text/plain;base64,@@@", null, null, null)
+        assertEquals("下载失败：无法解析 data: 链接", f.vm.messages.first())
+
+        f.downloads.saveInlineFails = true
+        f.vm.onDownloadRequested(f.tabId, "data:,ok", null, null, null)
+        assertEquals("下载失败：无法保存文件", f.vm.messages.first())
+        assertTrue(f.downloads.inlineSaved.isEmpty())
+    }
+
+    @Test
+    fun blobDownloadSavesOnReadyAndReportsFailure() = runTest {
+        val f = Fixture()
+        f.web.blobFetchResult = true
+        f.vm.onDownloadRequested(f.tabId, "blob:https://example.com/abc", null, null, "application/pdf")
+        val call = f.web.blobFetches.single()
+        assertEquals(f.tabId, call.tabId)
+        assertEquals("blob:https://example.com/abc", call.url)
+        assertTrue(f.downloads.inlineSaved.isEmpty())
+
+        f.vm.onBlobDownloadReady(
+            f.tabId,
+            "blob-1",
+            "application/pdf",
+            "attachment; filename=\"doc.pdf\"",
+            "%PDF".toByteArray(),
+        )
+        assertEquals("已保存到下载：doc.pdf", f.vm.messages.first())
+        val saved = f.downloads.inlineSaved.single()
+        assertEquals("doc.pdf", saved.fileName)
+        assertEquals("application/pdf", saved.mimeType)
+        assertEquals("%PDF", saved.bytes.decodeToString())
+
+        // 无文件名与 MIME 时回退为 download.bin
+        f.vm.onBlobDownloadReady(f.tabId, "blob-2", null, null, byteArrayOf(1, 2, 3))
+        assertEquals("已保存到下载：download.bin", f.vm.messages.first())
+        assertEquals("application/octet-stream", f.downloads.inlineSaved.last().mimeType)
+
+        // 标签页已关闭时静默忽略
+        f.vm.onBlobDownloadReady("gone", "blob-3", "text/plain", null, byteArrayOf(1))
+        assertEquals(2, f.downloads.inlineSaved.size)
+
+        f.vm.onBlobDownloadFailed(f.tabId, "blob-4", "读取 blob 内容超时")
+        assertEquals("下载失败：读取 blob 内容超时", f.vm.messages.first())
     }
 
     @Test
@@ -1392,6 +1472,26 @@ private class FakeWebController : BrowserWebController {
     override fun resolvePermissionRequest(tabId: String, requestId: String, allow: Boolean) {
         resolvedPermissions += ResolvedPermission(tabId, requestId, allow)
     }
+
+    data class BlobFetch(
+        val tabId: String,
+        val url: String,
+        val contentDisposition: String?,
+        val mimeType: String?,
+    )
+
+    val blobFetches = mutableListOf<BlobFetch>()
+    var blobFetchResult = false
+
+    override fun fetchBlobDownload(
+        tabId: String,
+        url: String,
+        contentDisposition: String?,
+        mimeType: String?,
+    ): Boolean {
+        blobFetches += BlobFetch(tabId, url, contentDisposition, mimeType)
+        return blobFetchResult
+    }
 }
 
 private class FakeDownloader : Downloader {
@@ -1444,5 +1544,27 @@ private class FakeDownloader : Downloader {
     override fun open(id: Long): Boolean {
         opened += id
         return openResult
+    }
+
+    class InlineSaved(val fileName: String, val mimeType: String, val bytes: ByteArray)
+
+    val inlineSaved = mutableListOf<InlineSaved>()
+    var saveInlineFails = false
+    private var nextInlineId = -1L
+
+    override fun saveInline(fileName: String, mimeType: String, bytes: ByteArray): Long? {
+        if (saveInlineFails) return null
+        val id = nextInlineId--
+        inlineSaved += InlineSaved(fileName, mimeType, bytes)
+        items += DownloadItem(
+            id,
+            fileName,
+            "content://local/$id",
+            DownloadStatus.SUCCESSFUL.systemValue,
+            bytes.size.toLong(),
+            bytes.size.toLong(),
+            "content://local/$id",
+        )
+        return id
     }
 }

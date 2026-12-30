@@ -12,9 +12,13 @@ import com.zenkit.browser.domain.AddressResolver
 import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.CookieSnapshot
+import com.zenkit.browser.domain.DataUrlParser
 import com.zenkit.browser.domain.DownloadFinished
+import com.zenkit.browser.domain.DownloadUrlKind
 import com.zenkit.browser.domain.DownloadUrls
 import com.zenkit.browser.domain.HistoryOps
+import com.zenkit.browser.domain.InlineDownload
+import com.zenkit.browser.domain.InlineDownloads
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
@@ -296,10 +300,25 @@ class BrowserViewModel(
         contentDisposition: String?,
         mimeType: String?,
     ) {
-        if (!DownloadUrls.isSupported(url)) {
-            emitMessage("暂不支持下载此类型链接（仅支持 http/https）")
-            return
+        when (DownloadUrls.kind(url)) {
+            DownloadUrlKind.HTTP -> enqueueHttpDownload(url, userAgent, contentDisposition, mimeType)
+            DownloadUrlKind.DATA -> saveDataUrlDownload(url, contentDisposition, mimeType)
+            DownloadUrlKind.BLOB -> {
+                // blob: 内容只存在于页面上下文，先由 WebView 脚本桥分片读回，完成后再回调保存
+                if (!webController.fetchBlobDownload(tabId, url, contentDisposition, mimeType)) {
+                    emitMessage("下载失败：无法读取 blob 链接内容")
+                }
+            }
+            DownloadUrlKind.UNSUPPORTED -> emitMessage("暂不支持下载此类型链接（仅支持 http/https/data/blob）")
         }
+    }
+
+    private fun enqueueHttpDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+    ) {
         val cookie = webController.cookieFor(url)
         val id = downloader.enqueue(url, userAgent, cookie, contentDisposition, mimeType)
         if (id == null) {
@@ -308,6 +327,44 @@ class BrowserViewModel(
         }
         refreshDownloads()
         emitMessage("已添加到下载列表")
+    }
+
+    private fun saveDataUrlDownload(url: String, contentDisposition: String?, mimeType: String?) {
+        when (val parsed = DataUrlParser.parse(url, contentDisposition, mimeType)) {
+            is DataUrlParser.Result.Ok -> saveInlineDownload(parsed.download)
+            is DataUrlParser.Result.Error -> emitMessage("下载失败：${parsed.message}")
+        }
+    }
+
+    private fun saveInlineDownload(download: InlineDownload) {
+        val id = try {
+            downloader.saveInline(download.fileName, download.mimeType, download.bytes)
+        } catch (_: Exception) {
+            null
+        }
+        if (id == null) {
+            emitMessage("下载失败：无法保存文件")
+            return
+        }
+        refreshDownloads()
+        emitMessage("已保存到下载：${download.fileName}")
+    }
+
+    override fun onBlobDownloadReady(
+        tabId: String,
+        requestId: String,
+        mimeType: String?,
+        contentDisposition: String?,
+        bytes: ByteArray,
+    ) {
+        if (_uiState.value.tabs.none { it.id == tabId }) return
+        val mime = InlineDownloads.normalizeMime(mimeType)
+        val fileName = InlineDownloads.guessFileName(contentDisposition, mime)
+        saveInlineDownload(InlineDownload(fileName, mime, bytes))
+    }
+
+    override fun onBlobDownloadFailed(tabId: String, requestId: String, message: String) {
+        emitMessage("下载失败：$message")
     }
 
     override fun onBlockedScheme(tabId: String, url: String) {

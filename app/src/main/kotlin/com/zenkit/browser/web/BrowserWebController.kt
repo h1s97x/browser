@@ -40,6 +40,18 @@ interface BrowserWebListener {
 
     /** 网页或 WebView 主动取消了挂起的权限请求（如定位提示被隐藏）；上层应收起对应弹窗。 */
     fun onPermissionRequestCancelled(tabId: String) {}
+
+    /** 网页 `blob:` 链接内容经脚本桥接完整读回后回调（主线程），由上层按内联下载保存。 */
+    fun onBlobDownloadReady(
+        tabId: String,
+        requestId: String,
+        mimeType: String?,
+        contentDisposition: String?,
+        bytes: ByteArray,
+    ) {}
+
+    /** 网页 `blob:` 链接内容读取失败或超时；[message] 可直接用于提示用户。 */
+    fun onBlobDownloadFailed(tabId: String, requestId: String, message: String) {}
 }
 
 /** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
@@ -114,4 +126,16 @@ interface BrowserWebController {
 
     /** 回传网页权限请求的用户选择：`allow = true` 允许，`false` 拒绝；未知 [requestId] 直接忽略。 */
     fun resolvePermissionRequest(tabId: String, requestId: String, allow: Boolean) = Unit
+
+    /**
+     * 读取标签页页面内创建的 `blob:` 链接内容（blob 仅存在于页面上下文中，需通过脚本分片读回）。
+     * 返回 false 表示无法发起（标签页已关闭 / 非主线程 / 无可用 WebView），上层可直接提示失败；
+     * 发起成功后通过 [BrowserWebListener.onBlobDownloadReady] 或 [BrowserWebListener.onBlobDownloadFailed] 回调结果。
+     */
+    fun fetchBlobDownload(
+        tabId: String,
+        url: String,
+        contentDisposition: String?,
+        mimeType: String?,
+    ): Boolean = false
 }
