@@ -16,6 +16,8 @@ import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.PrivacyStorage
+import com.zenkit.browser.domain.ReaderBackground
+import com.zenkit.browser.domain.ReaderLineSpacing
 import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
@@ -50,6 +52,9 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
             prefs[Keys.HTTPS_POLICY] = next.httpsPolicy.key
             prefs[Keys.CONFIRM_EXTERNAL_LINKS] = next.confirmExternalLinks
             prefs[Keys.CONFIRM_DOWNLOADS] = next.confirmDownloads
+            prefs[Keys.READER_FONT_INDEX] = next.readerFontIndex
+            prefs[Keys.READER_BACKGROUND] = next.readerBackground.key
+            prefs[Keys.READER_LINE_SPACING] = next.readerLineSpacing.key
         }
     }
 
@@ -117,6 +122,9 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
             httpsPolicy = HttpsPolicy.fromKey(this[Keys.HTTPS_POLICY]),
             confirmExternalLinks = this[Keys.CONFIRM_EXTERNAL_LINKS] ?: false,
             confirmDownloads = this[Keys.CONFIRM_DOWNLOADS] ?: false,
+            readerFontIndex = this[Keys.READER_FONT_INDEX] ?: 1,
+            readerBackground = ReaderBackground.fromKey(this[Keys.READER_BACKGROUND]),
+            readerLineSpacing = ReaderLineSpacing.fromKey(this[Keys.READER_LINE_SPACING]),
         ),
         shortcuts = readShortcuts(),
         bookmarks = BrowserStateCodec.decodeBookmarks(this[Keys.BOOKMARKS]),
@@ -143,6 +151,9 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         val HTTPS_POLICY = stringPreferencesKey("settings_https_policy")
         val CONFIRM_EXTERNAL_LINKS = booleanPreferencesKey("settings_confirm_external_links")
         val CONFIRM_DOWNLOADS = booleanPreferencesKey("settings_confirm_downloads")
+        val READER_FONT_INDEX = intPreferencesKey("settings_reader_font_index")
+        val READER_BACKGROUND = stringPreferencesKey("settings_reader_background")
+        val READER_LINE_SPACING = stringPreferencesKey("settings_reader_line_spacing")
         val PRIVACY_ALLOWED_SITES = stringPreferencesKey("privacy_allowed_sites")
         val PRIVACY_TOTAL_BLOCKED = longPreferencesKey("privacy_total_blocked")
     }
