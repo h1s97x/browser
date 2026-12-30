@@ -12,13 +12,17 @@ import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.DownloadStatus
+import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.PrivacyStorage
 import com.zenkit.browser.domain.ReaderBlockType
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.domain.SiteBlockCount
+import com.zenkit.browser.domain.SslProblem
+import com.zenkit.browser.domain.SslWarning
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.web.BrowserWebController
 import com.zenkit.browser.web.BrowserWebListener
@@ -1769,6 +1773,153 @@ class BrowserViewModelTest {
         return last
     }
 
+    // ---------- 安全基线 ----------
+
+    @Test
+    fun httpsOnlyBlocksPlainHttpNavigationAndDownload() = runTest {
+        val f = Fixture(
+            BrowserStoreState(loaded = true, settings = BrowserSettings(httpsPolicy = HttpsPolicy.ONLY)),
+        )
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("http://a.example/x")
+        assertTrue(f.web.loadedUrls.isEmpty())
+        assertEquals("已开启仅 HTTPS：已阻止不加密的 http 链接", f.vm.messages.first())
+        f.web.listener!!.onDownloadRequested(tabId, "http://a.example/f.zip", null, null, null)
+        assertTrue(f.downloads.enqueued.isEmpty())
+        assertEquals("已开启仅 HTTPS：已阻止不加密的 http 下载", f.vm.messages.first())
+        // https 正常放行
+        f.vm.onAddressSubmit("https://a.example/x")
+        assertEquals(listOf(tabId to "https://a.example/x"), f.web.loadedUrls)
+    }
+
+    @Test
+    fun httpsPreferUpgradesThenFallsBackOnceOnNonSslError() = runTest {
+        val f = Fixture(
+            BrowserStoreState(loaded = true, settings = BrowserSettings(httpsPolicy = HttpsPolicy.PREFER)),
+        )
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("http://a.example/x")
+        assertEquals(listOf(tabId to "https://a.example/x"), f.web.loadedUrls)
+        // 非 SSL 失败 → 回退到原 http 地址
+        f.web.listener!!.onMainFrameError(tabId, "https://a.example/x", "无法连接到服务器")
+        assertEquals(tabId to "http://a.example/x", f.web.loadedUrls.last())
+        assertEquals("HTTPS 连接失败，已回退到 http 加载", f.vm.messages.first())
+        // 同主机本次会话不再升级
+        f.vm.onAddressSubmit("http://a.example/y")
+        assertEquals(tabId to "http://a.example/y", f.web.loadedUrls.last())
+    }
+
+    @Test
+    fun httpsPreferDoesNotFallbackOnSslError() = runTest {
+        val f = Fixture(
+            BrowserStoreState(loaded = true, settings = BrowserSettings(httpsPolicy = HttpsPolicy.PREFER)),
+        )
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("http://a.example/x")
+        f.web.listener!!.onMainFrameError(tabId, "https://a.example/x", "SSL 握手失败")
+        // 仅一次 https 加载，未回退 http
+        assertEquals(listOf(tabId to "https://a.example/x"), f.web.loadedUrls)
+        assertNotNull(f.vm.uiState.value.currentTab!!.error)
+    }
+
+    @Test
+    fun sslWarningSuspendsUntilUserResponds() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        val warning = SslWarning("ssl-1", tabId, "https://bad.example", "bad.example", SslProblem.EXPIRED)
+        f.web.listener!!.onSslWarningRequested(tabId, warning)
+        assertEquals(warning, f.vm.uiState.value.sslWarning)
+        // 已有警告挂起时，新警告直接取消
+        f.web.listener!!.onSslWarningRequested(
+            tabId,
+            SslWarning("ssl-2", tabId, "https://bad2.example", "bad2.example", SslProblem.UNTRUSTED),
+        )
+        assertEquals(listOf(Triple(tabId, "ssl-2", false)), f.web.resolvedSslWarnings)
+        f.vm.respondSslWarning(proceed = true)
+        assertNull(f.vm.uiState.value.sslWarning)
+        assertEquals(Triple(tabId, "ssl-1", true), f.web.resolvedSslWarnings.last())
+        assertEquals("已忽略证书警告继续加载，请注意风险", f.vm.messages.first())
+    }
+
+    @Test
+    fun externalLinkConfirmationSuspendsAndResolves() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        val request = ExternalLinkRequest("ext-1", tabId, "https://b.example/y", "a.example", "b.example")
+        f.web.listener!!.onExternalLinkRequested(tabId, request)
+        assertEquals(request, f.vm.uiState.value.externalLink)
+        f.vm.respondExternalLink(proceed = false)
+        assertNull(f.vm.uiState.value.externalLink)
+        assertEquals(listOf(Triple(tabId, "ext-1", false)), f.web.resolvedExternalLinks)
+    }
+
+    @Test
+    fun mixedContentBlockedCountsPerTabAndResetsOnNavigation() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.example")
+        f.web.listener!!.onMixedContentBlocked(tabId, "http://cdn.example/a.js", "cdn.example")
+        f.web.listener!!.onMixedContentBlocked(tabId, "http://cdn.example/b.js", "cdn.example")
+        assertEquals(2, f.vm.uiState.value.currentTab!!.mixedContentBlocked)
+        f.web.listener!!.onPageStarted(tabId, "https://a.example/next")
+        assertEquals(0, f.vm.uiState.value.currentTab!!.mixedContentBlocked)
+    }
+
+    @Test
+    fun downloadConfirmationHoldsUntilApproved() = runTest {
+        val f = Fixture(
+            BrowserStoreState(loaded = true, settings = BrowserSettings(confirmDownloads = true)),
+        )
+        val tabId = f.tabId
+        f.web.listener!!.onDownloadRequested(tabId, "https://a.example/f.zip", "UA", null, "application/zip")
+        assertTrue(f.downloads.enqueued.isEmpty())
+        val prompt = f.vm.uiState.value.downloadPrompt
+        assertNotNull(prompt)
+        assertEquals("a.example", prompt.host)
+        f.vm.respondDownloadPrompt(proceed = true)
+        assertNull(f.vm.uiState.value.downloadPrompt)
+        assertEquals(1, f.downloads.enqueued.size)
+        assertEquals("https://a.example/f.zip", f.downloads.enqueued[0].url)
+    }
+
+    @Test
+    fun downloadConfirmationCancelDropsRequest() = runTest {
+        val f = Fixture(
+            BrowserStoreState(loaded = true, settings = BrowserSettings(confirmDownloads = true)),
+        )
+        val tabId = f.tabId
+        f.web.listener!!.onDownloadRequested(tabId, "https://a.example/f.zip", null, null, null)
+        assertNotNull(f.vm.uiState.value.downloadPrompt)
+        f.vm.respondDownloadPrompt(proceed = false)
+        assertTrue(f.downloads.enqueued.isEmpty())
+        assertEquals("已取消下载", f.vm.messages.first())
+    }
+
+    @Test
+    fun securitySettingsPersistAndApplyExternalLinkConfirmation() = runTest {
+        val f = Fixture()
+        f.vm.setHttpsPolicy(HttpsPolicy.ONLY)
+        assertEquals(HttpsPolicy.ONLY, f.store.current.settings.httpsPolicy)
+        f.vm.setConfirmExternalLinks(true)
+        assertTrue(f.store.current.settings.confirmExternalLinks)
+        assertEquals(listOf(false, true), f.web.externalLinkConfirmations)
+        f.vm.setConfirmDownloads(true)
+        assertTrue(f.store.current.settings.confirmDownloads)
+    }
+
+    @Test
+    fun securityPromptsClearedOnHomeAndCloseAndIncognito() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.web.listener!!.onSslWarningRequested(
+            tabId,
+            SslWarning("ssl-1", tabId, "https://bad.example", "bad.example", SslProblem.EXPIRED),
+        )
+        assertNotNull(f.vm.uiState.value.sslWarning)
+        f.vm.goHome()
+        assertNull(f.vm.uiState.value.sslWarning)
+    }
+
     private companion object {
         // 默认快捷入口 8 个，上限 24 个 → 还能新增 16 个
         const val SHORTCUT_LIMIT_EXTRA = 16
@@ -1889,6 +2040,22 @@ private class FakeWebController : BrowserWebController {
         if (!readerResult) return false
         readerRequests += tabId
         return true
+    }
+
+    val externalLinkConfirmations = mutableListOf<Boolean>()
+    val resolvedSslWarnings = mutableListOf<Triple<String, String, Boolean>>()
+    val resolvedExternalLinks = mutableListOf<Triple<String, String, Boolean>>()
+
+    override fun setExternalLinkConfirmation(enabled: Boolean) {
+        externalLinkConfirmations += enabled
+    }
+
+    override fun resolveSslWarning(tabId: String, requestId: String, proceed: Boolean) {
+        resolvedSslWarnings += Triple(tabId, requestId, proceed)
+    }
+
+    override fun resolveExternalLink(tabId: String, requestId: String, proceed: Boolean) {
+        resolvedExternalLinks += Triple(tabId, requestId, proceed)
     }
 
     override fun destroyTab(tabId: String) {

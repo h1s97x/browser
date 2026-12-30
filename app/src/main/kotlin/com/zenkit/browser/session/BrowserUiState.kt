@@ -6,10 +6,12 @@ import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.DownloadItem
+import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.domain.SiteBlockCount
+import com.zenkit.browser.domain.SslWarning
 
 /** 隐私拦截面板数据：本次会话计数、累计总数（本地持久化）、按站点计数与放行集合。 */
 data class PrivacyStats(
@@ -17,6 +19,15 @@ data class PrivacyStats(
     val total: Long = 0L,
     val sites: List<SiteBlockCount> = emptyList(),
     val allowedSites: Set<String> = emptySet(),
+)
+
+/** 待用户确认的下载请求（展示用；下载参数由会话层暂存）。 */
+data class DownloadPrompt(
+    val id: String,
+    val tabId: String,
+    val url: String,
+    val fileName: String,
+    val host: String,
 )
 
 /** 浏览器主界面的完整状态。 */
@@ -43,6 +54,12 @@ data class BrowserUiState(
     val privacy: PrivacyStats = PrivacyStats(),
     /** 阅读模式：非 null 时以干净排版覆盖当前标签页内容。 */
     val reader: ReaderState? = null,
+    /** 当前等待用户确认的 SSL 证书警告；未确认前加载保持挂起。 */
+    val sslWarning: SslWarning? = null,
+    /** 当前等待用户确认的跨站外链跳转。 */
+    val externalLink: ExternalLinkRequest? = null,
+    /** 当前等待用户确认的下载请求。 */
+    val downloadPrompt: DownloadPrompt? = null,
 ) {
     val currentTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()

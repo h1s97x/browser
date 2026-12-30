@@ -19,16 +19,21 @@ import com.zenkit.browser.domain.DataUrlParser
 import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadUrlKind
 import com.zenkit.browser.domain.DownloadUrls
+import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.HistoryOps
+import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.InlineDownload
 import com.zenkit.browser.domain.InlineDownloads
+import com.zenkit.browser.domain.NavigationGuard
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.ReaderArticles
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ShortcutOps
 import com.zenkit.browser.domain.SiteBlockCount
+import com.zenkit.browser.domain.SslWarning
 import com.zenkit.browser.domain.ThemeMode
+import com.zenkit.browser.domain.WebUrls
 import com.zenkit.browser.web.BrowserWebController
 import com.zenkit.browser.web.BrowserWebListener
 import kotlinx.coroutines.channels.Channel
@@ -68,7 +73,26 @@ class BrowserViewModel(
     private val failedTabs = mutableSetOf<String>()
     private var appliedTextZoom: Int? = null
     private var appliedBlocking: Pair<Boolean, Set<String>>? = null
+    private var appliedExternalLinkConfirmation: Boolean? = null
     private var initialHomepageApplied = false
+
+    /** HTTPS 优先升级前的原始 http 地址：tabId -> 原地址；非 SSL 失败时回退一次，仅内存保存。 */
+    private val httpsUpgrades = mutableMapOf<String, String>()
+
+    /** 本次会话已回退到 http 的主机：不再重复升级，避免每次导航都先失败一遍。 */
+    private val httpFallbackHosts = mutableSetOf<String>()
+
+    /** 等待用户确认的下载参数：promptId -> 请求参数。 */
+    private val pendingDownloads = mutableMapOf<String, PendingDownload>()
+    private var downloadPromptSeq = 0L
+
+    private data class PendingDownload(
+        val tabId: String,
+        val url: String,
+        val userAgent: String?,
+        val contentDisposition: String?,
+        val mimeType: String?,
+    )
 
     /** 首次从本地快照恢复标签页后置位，之后不再恢复。 */
     private var tabsRestored = false
@@ -117,6 +141,11 @@ class BrowserViewModel(
             appliedBlocking = blocking
             webController.setBlockingPolicy(blocking.first, blocking.second)
         }
+        val externalConfirm = snapshot.settings.confirmExternalLinks
+        if (appliedExternalLinkConfirmation != externalConfirm) {
+            appliedExternalLinkConfirmation = externalConfirm
+            webController.setExternalLinkConfirmation(externalConfirm)
+        }
         if (snapshot.loaded && !tabsRestored) {
             tabsRestored = true
             val restored = snapshot.tabs.take(MAX_TABS)
@@ -164,10 +193,12 @@ class BrowserViewModel(
         loadInTab(tab.id, url)
     }
 
-    private fun loadInTab(tabId: String, rawUrl: String, persist: Boolean = true) {
-        val url = rawUrl.trim()
+    private fun loadInTab(tabId: String, rawUrl: String, persist: Boolean = true, skipUpgrade: Boolean = false) {
+        var url = rawUrl.trim()
         if (url.isEmpty()) return
         val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        clearSecurityPromptsFor(tabId)
+        url = applyHttpsPolicy(tabId, url, skipUpgrade) ?: return
         if (_uiState.value.currentTabId == tabId) dismissFind()
         clearReaderFor(tabId)
         pendingTabLoads.remove(tabId)
@@ -185,9 +216,36 @@ class BrowserViewModel(
                 progress = 0,
                 error = null,
                 blocked = BlockSummary(),
+                mixedContentBlocked = 0,
             )
         }
         if (persist) persistTabs()
+    }
+
+    /** 按 HTTPS 策略处理待加载地址：仅 HTTPS 阻止 http；优先模式升级并记录回退地址。返回 null 表示已阻止。 */
+    private fun applyHttpsPolicy(tabId: String, url: String, skipUpgrade: Boolean): String? {
+        if (!url.startsWith("http://", ignoreCase = true)) {
+            httpsUpgrades.remove(tabId)
+            return url
+        }
+        when (_uiState.value.settings.httpsPolicy) {
+            HttpsPolicy.ONLY -> {
+                emitMessage("已开启仅 HTTPS：已阻止不加密的 http 链接")
+                return null
+            }
+
+            HttpsPolicy.PREFER -> {
+                val host = WebUrls.hostOf(url)
+                if (!skipUpgrade && host != null && host !in httpFallbackHosts) {
+                    httpsUpgrades[tabId] = url
+                    return NavigationGuard.upgradeToHttps(url)
+                }
+            }
+
+            HttpsPolicy.OFF -> Unit
+        }
+        httpsUpgrades.remove(tabId)
+        return url
     }
 
     fun goBack(): Boolean {
@@ -223,6 +281,7 @@ class BrowserViewModel(
         val tab = _uiState.value.currentTab ?: return
         dismissFind()
         clearReaderFor(tab.id)
+        clearSecurityPromptsFor(tab.id)
         tabsTouched = true
         pendingTabLoads.remove(tab.id)
         webController.destroyTab(tab.id)
@@ -253,6 +312,7 @@ class BrowserViewModel(
                 isLoading = true,
                 error = null,
                 blocked = BlockSummary(),
+                mixedContentBlocked = 0,
             )
         }
     }
@@ -296,6 +356,16 @@ class BrowserViewModel(
     }
 
     override fun onMainFrameError(tabId: String, url: String, description: String) {
+        // HTTPS 优先：升级后的地址因非 SSL 原因失败时，回退到原 http 地址再试一次（仅内存记录）
+        val original = httpsUpgrades.remove(tabId)
+        if (original != null && _uiState.value.settings.httpsPolicy == HttpsPolicy.PREFER &&
+            !description.contains("SSL")
+        ) {
+            WebUrls.hostOf(original)?.let { httpFallbackHosts += it }
+            emitMessage("HTTPS 连接失败，已回退到 http 加载")
+            loadInTab(tabId, original, skipUpgrade = true)
+            return
+        }
         failedTabs.add(tabId)
         clearReaderFor(tabId)
         val current = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
@@ -315,6 +385,46 @@ class BrowserViewModel(
     }
 
     override fun onDownloadRequested(
+        tabId: String,
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+    ) {
+        val settings = _uiState.value.settings
+        if (DownloadUrls.kind(url) == DownloadUrlKind.HTTP &&
+            settings.httpsPolicy == HttpsPolicy.ONLY &&
+            url.startsWith("http://", ignoreCase = true)
+        ) {
+            emitMessage("已开启仅 HTTPS：已阻止不加密的 http 下载")
+            return
+        }
+        if (settings.confirmDownloads && DownloadUrls.kind(url) != DownloadUrlKind.UNSUPPORTED) {
+            val state = _uiState.value
+            if (state.tabs.none { it.id == tabId }) return
+            if (state.downloadPrompt != null) {
+                emitMessage("已有下载等待确认，请先处理")
+                return
+            }
+            val id = "dl-${++downloadPromptSeq}"
+            pendingDownloads[id] = PendingDownload(tabId, url, userAgent, contentDisposition, mimeType)
+            val prompt = DownloadPrompt(
+                id = id,
+                tabId = tabId,
+                url = url,
+                fileName = InlineDownloads.guessFileName(
+                    contentDisposition,
+                    InlineDownloads.normalizeMime(mimeType),
+                ),
+                host = WebUrls.hostOf(url).orEmpty(),
+            )
+            _uiState.update { it.copy(downloadPrompt = prompt) }
+            return
+        }
+        startDownload(tabId, url, userAgent, contentDisposition, mimeType)
+    }
+
+    private fun startDownload(
         tabId: String,
         url: String,
         userAgent: String?,
@@ -528,6 +638,117 @@ class BrowserViewModel(
         webController.setBlockingPolicy(policy.first, policy.second)
     }
 
+    // ---------- 安全基线 ----------
+
+    override fun onSslWarningRequested(tabId: String, warning: SslWarning) {
+        // 证书问题不做 http 回退：回退等于绕过加密，必须交给用户决定
+        httpsUpgrades.remove(tabId)
+        val state = _uiState.value
+        if (state.tabs.none { it.id == tabId } || state.sslWarning != null) {
+            webController.resolveSslWarning(tabId, warning.id, proceed = false)
+            return
+        }
+        _uiState.update { it.copy(sslWarning = warning) }
+    }
+
+    /** 回答证书警告：`proceed = true` 忽略警告继续加载（风险自担），`false` 取消并显示错误页。 */
+    fun respondSslWarning(proceed: Boolean) {
+        val warning = _uiState.value.sslWarning ?: return
+        _uiState.update { it.copy(sslWarning = null) }
+        webController.resolveSslWarning(warning.tabId, warning.id, proceed)
+        if (proceed) emitMessage("已忽略证书警告继续加载，请注意风险")
+    }
+
+    override fun onExternalLinkRequested(tabId: String, request: ExternalLinkRequest) {
+        val state = _uiState.value
+        if (state.tabs.none { it.id == tabId } || state.externalLink != null) {
+            webController.resolveExternalLink(tabId, request.id, proceed = false)
+            return
+        }
+        _uiState.update { it.copy(externalLink = request) }
+    }
+
+    /** 回答外链跳转确认：`proceed = true` 继续跳转，`false` 停留在当前页。 */
+    fun respondExternalLink(proceed: Boolean) {
+        val request = _uiState.value.externalLink ?: return
+        _uiState.update { it.copy(externalLink = null) }
+        webController.resolveExternalLink(request.tabId, request.id, proceed)
+    }
+
+    override fun onMixedContentBlocked(tabId: String, requestUrl: String, host: String) {
+        if (_uiState.value.tabs.none { it.id == tabId }) return
+        updateTab(tabId) { it.copy(mixedContentBlocked = it.mixedContentBlocked + 1) }
+    }
+
+    /** 回答下载确认：`proceed = true` 按原请求参数开始下载，`false` 取消。 */
+    fun respondDownloadPrompt(proceed: Boolean) {
+        val prompt = _uiState.value.downloadPrompt ?: return
+        _uiState.update { it.copy(downloadPrompt = null) }
+        val pending = pendingDownloads.remove(prompt.id) ?: return
+        if (!proceed) {
+            emitMessage("已取消下载")
+            return
+        }
+        if (_uiState.value.tabs.none { it.id == pending.tabId }) return
+        startDownload(pending.tabId, pending.url, pending.userAgent, pending.contentDisposition, pending.mimeType)
+    }
+
+    /** 设置 HTTPS 访问策略（持久化）。 */
+    fun setHttpsPolicy(policy: HttpsPolicy) {
+        if (_uiState.value.settings.httpsPolicy == policy) return
+        _uiState.update { it.copy(settings = it.settings.copy(httpsPolicy = policy)) }
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(httpsPolicy = policy) }
+        }
+        emitMessage(
+            when (policy) {
+                HttpsPolicy.OFF -> "已关闭 HTTPS 优先"
+                HttpsPolicy.PREFER -> "已开启 HTTPS 优先：连接失败时回退 http"
+                HttpsPolicy.ONLY -> "已开启仅 HTTPS：阻止不加密的链接与下载"
+            },
+        )
+    }
+
+    /** 跨站外链跳转确认开关（持久化）。 */
+    fun setConfirmExternalLinks(enabled: Boolean) {
+        if (_uiState.value.settings.confirmExternalLinks == enabled) return
+        _uiState.update { it.copy(settings = it.settings.copy(confirmExternalLinks = enabled)) }
+        applyExternalLinkConfirmation()
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(confirmExternalLinks = enabled) }
+        }
+        emitMessage(if (enabled) "已开启外链跳转确认" else "已关闭外链跳转确认")
+    }
+
+    /** 下载确认开关（持久化）。 */
+    fun setConfirmDownloads(enabled: Boolean) {
+        if (_uiState.value.settings.confirmDownloads == enabled) return
+        _uiState.update { it.copy(settings = it.settings.copy(confirmDownloads = enabled)) }
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(confirmDownloads = enabled) }
+        }
+        emitMessage(if (enabled) "已开启下载确认" else "已关闭下载确认")
+    }
+
+    private fun applyExternalLinkConfirmation() {
+        val enabled = _uiState.value.settings.confirmExternalLinks
+        appliedExternalLinkConfirmation = enabled
+        webController.setExternalLinkConfirmation(enabled)
+    }
+
+    /** 标签页离开当前页面 / 被关闭时，收起并丢弃该标签的安全确认与升级记录。 */
+    private fun clearSecurityPromptsFor(tabId: String) {
+        httpsUpgrades.remove(tabId)
+        val state = _uiState.value
+        if (state.sslWarning?.tabId == tabId) _uiState.update { it.copy(sslWarning = null) }
+        if (state.externalLink?.tabId == tabId) _uiState.update { it.copy(externalLink = null) }
+        val prompt = state.downloadPrompt
+        if (prompt?.tabId == tabId) {
+            pendingDownloads.remove(prompt.id)
+            _uiState.update { it.copy(downloadPrompt = null) }
+        }
+    }
+
     // ---------- 阅读模式 ----------
 
     /** 请求提取当前页面正文；提取结果经 [onReaderExtracted] 回调后才进入阅读模式。 */
@@ -708,6 +929,7 @@ class BrowserViewModel(
         val closedTab = state.tabs[index]
         dismissFind()
         clearReaderFor(tabId)
+        clearSecurityPromptsFor(tabId)
         tabsTouched = true
         pendingTabLoads.remove(tabId)
         webController.destroyTab(tabId)
@@ -894,6 +1116,9 @@ class BrowserViewModel(
         state.tabs.forEach { webController.destroyTab(it.id) }
         failedTabs.clear()
         pendingTabLoads.clear()
+        httpsUpgrades.clear()
+        httpFallbackHosts.clear()
+        pendingDownloads.clear()
         val fresh = BrowserTab(id = idGen())
         _uiState.update {
             it.copy(
@@ -905,6 +1130,9 @@ class BrowserViewModel(
                 findInPage = FindInPageState(),
                 recentlyClosed = emptyList(),
                 reader = null,
+                sslWarning = null,
+                externalLink = null,
+                downloadPrompt = null,
             )
         }
         tabsTouched = true
@@ -921,6 +1149,9 @@ class BrowserViewModel(
         state.tabs.forEach { webController.destroyTab(it.id) }
         failedTabs.clear()
         pendingTabLoads.clear()
+        httpsUpgrades.clear()
+        httpFallbackHosts.clear()
+        pendingDownloads.clear()
         normalTabsBackup = emptyList()
         normalTabIndexBackup = 0
         val tabs = backup.map { BrowserTab(id = idGen(), url = it.url.trim(), title = it.title) }
@@ -936,6 +1167,9 @@ class BrowserViewModel(
                 findInPage = FindInPageState(),
                 recentlyClosed = emptyList(),
                 reader = null,
+                sslWarning = null,
+                externalLink = null,
+                downloadPrompt = null,
             )
         }
         if (!current.isHome) {

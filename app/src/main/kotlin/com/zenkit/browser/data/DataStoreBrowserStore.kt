@@ -14,6 +14,7 @@ import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.BrowserStateCodec
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.PrivacyStorage
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
@@ -45,6 +46,9 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
             prefs[Keys.FONT_SCALE] = next.fontScalePercent
             prefs[Keys.THEME_MODE] = next.themeMode.key
             prefs[Keys.BLOCKING_ENABLED] = next.blockingEnabled
+            prefs[Keys.HTTPS_POLICY] = next.httpsPolicy.key
+            prefs[Keys.CONFIRM_EXTERNAL_LINKS] = next.confirmExternalLinks
+            prefs[Keys.CONFIRM_DOWNLOADS] = next.confirmDownloads
         }
     }
 
@@ -103,6 +107,9 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
             fontScalePercent = this[Keys.FONT_SCALE] ?: BrowserSettings().fontScalePercent,
             themeMode = ThemeMode.fromKey(this[Keys.THEME_MODE]),
             blockingEnabled = this[Keys.BLOCKING_ENABLED] ?: true,
+            httpsPolicy = HttpsPolicy.fromKey(this[Keys.HTTPS_POLICY]),
+            confirmExternalLinks = this[Keys.CONFIRM_EXTERNAL_LINKS] ?: false,
+            confirmDownloads = this[Keys.CONFIRM_DOWNLOADS] ?: false,
         ),
         shortcuts = readShortcuts(),
         bookmarks = BrowserStateCodec.decodeBookmarks(this[Keys.BOOKMARKS]),
@@ -124,6 +131,9 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         val TABS = stringPreferencesKey("tabs")
         val TABS_CURRENT_INDEX = intPreferencesKey("tabs_current_index")
         val BLOCKING_ENABLED = booleanPreferencesKey("settings_blocking_enabled")
+        val HTTPS_POLICY = stringPreferencesKey("settings_https_policy")
+        val CONFIRM_EXTERNAL_LINKS = booleanPreferencesKey("settings_confirm_external_links")
+        val CONFIRM_DOWNLOADS = booleanPreferencesKey("settings_confirm_downloads")
         val PRIVACY_ALLOWED_SITES = stringPreferencesKey("privacy_allowed_sites")
         val PRIVACY_TOTAL_BLOCKED = longPreferencesKey("privacy_total_blocked")
     }

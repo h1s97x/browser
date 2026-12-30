@@ -24,6 +24,8 @@ data class BrowserTab(
     val error: BrowserError? = null,
     /** 当前页面已拦截的广告 / 跟踪等子资源计数（新导航时清零）。 */
     val blocked: BlockSummary = BlockSummary(),
+    /** 当前页面已拦截的 http 明文子资源（混合内容）计数（新导航时清零）。 */
+    val mixedContentBlocked: Int = 0,
 ) {
     val isHome: Boolean get() = url.isEmpty()
 
