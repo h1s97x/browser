@@ -221,6 +221,9 @@ fun BrowserApp(
                         onSetThemeMode = { mode -> viewModel.setThemeMode(mode) },
                         onSetIncognito = { enabled -> viewModel.setIncognito(enabled) },
                         onSetBlockingEnabled = { enabled -> viewModel.setBlockingEnabled(enabled) },
+                        onSetHttpsPolicy = { policy -> viewModel.setHttpsPolicy(policy) },
+                        onSetConfirmExternalLinks = { enabled -> viewModel.setConfirmExternalLinks(enabled) },
+                        onSetConfirmDownloads = { enabled -> viewModel.setConfirmDownloads(enabled) },
                         onClearBrowsingData = { viewModel.clearBrowsingData() },
                     )
                 }

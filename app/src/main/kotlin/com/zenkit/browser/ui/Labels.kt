@@ -4,6 +4,7 @@ import com.zenkit.browser.R
 import com.zenkit.browser.domain.BlockCategory
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.DownloadStatus
+import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.session.ReaderBackground
@@ -56,6 +57,12 @@ fun ReaderLineSpacing.labelRes(): Int = when (this) {
     ReaderLineSpacing.COMPACT -> R.string.reader_spacing_compact
     ReaderLineSpacing.NORMAL -> R.string.reader_spacing_normal
     ReaderLineSpacing.RELAXED -> R.string.reader_spacing_relaxed
+}
+
+fun HttpsPolicy.labelRes(): Int = when (this) {
+    HttpsPolicy.OFF -> R.string.https_off
+    HttpsPolicy.PREFER -> R.string.https_prefer
+    HttpsPolicy.ONLY -> R.string.https_only
 }
 
 /** 下载大小展示：1.2 MB / 512 KB 等。 */

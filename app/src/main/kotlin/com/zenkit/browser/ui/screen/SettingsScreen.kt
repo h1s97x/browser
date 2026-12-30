@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.BrowserSettings
+import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.ui.components.BrowserCard
@@ -77,6 +78,9 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetIncognito: (Boolean) -> Unit,
     onSetBlockingEnabled: (Boolean) -> Unit,
+    onSetHttpsPolicy: (HttpsPolicy) -> Unit,
+    onSetConfirmExternalLinks: (Boolean) -> Unit,
+    onSetConfirmDownloads: (Boolean) -> Unit,
     onClearBrowsingData: () -> Unit,
 ) {
     val palette = BrowserDesign.palette
@@ -244,11 +248,74 @@ fun SettingsScreen(
                 }
             }
 
+            // ---------- 安全 ----------
+            item { Spacer(Modifier.height(16.dp)) }
+            item { SectionLabel(stringResource(R.string.settings_section_security)) }
+            item {
+                Reveal(delayMs = BrowserMotion.staggerDelayMs(6)) {
+                    BrowserCard(modifier = Modifier.fillMaxWidth()) {
+                        SettingTitle(
+                            title = stringResource(R.string.settings_https_title),
+                            description = stringResource(R.string.settings_https_desc),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val policies = HttpsPolicy.entries
+                        SegmentedControl(
+                            options = policies.map { stringResource(it.labelRes()) },
+                            selectedIndex = policies.indexOf(settings.httpsPolicy).coerceAtLeast(0),
+                            onSelect = { onSetHttpsPolicy(policies[it]) },
+                        )
+                        CardDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                SettingTitle(
+                                    title = stringResource(R.string.settings_confirm_external_title),
+                                    description = stringResource(R.string.settings_confirm_external_desc),
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Switch(
+                                checked = settings.confirmExternalLinks,
+                                onCheckedChange = { enabled ->
+                                    haptic(if (enabled) BrowserHaptic.CONFIRM else BrowserHaptic.TICK)
+                                    onSetConfirmExternalLinks(enabled)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            )
+                        }
+                        CardDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                SettingTitle(
+                                    title = stringResource(R.string.settings_confirm_download_title),
+                                    description = stringResource(R.string.settings_confirm_download_desc),
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Switch(
+                                checked = settings.confirmDownloads,
+                                onCheckedChange = { enabled ->
+                                    haptic(if (enabled) BrowserHaptic.CONFIRM else BrowserHaptic.TICK)
+                                    onSetConfirmDownloads(enabled)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
             // ---------- 关于 ----------
             item { Spacer(Modifier.height(16.dp)) }
             item { SectionLabel(stringResource(R.string.settings_section_about)) }
             item {
-                Reveal(delayMs = BrowserMotion.staggerDelayMs(6)) {
+                Reveal(delayMs = BrowserMotion.staggerDelayMs(8)) {
                     BrowserCard(modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(

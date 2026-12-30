@@ -97,6 +97,7 @@ import com.zenkit.browser.ui.components.BrowserHaptic
 import com.zenkit.browser.ui.components.BrowserMotion
 import com.zenkit.browser.ui.components.CircleIconButton
 import com.zenkit.browser.ui.components.CloseGlyph
+import com.zenkit.browser.ui.components.ConfirmDialog
 import com.zenkit.browser.ui.components.DownloadGlyph
 import com.zenkit.browser.ui.components.ForwardGlyph
 import com.zenkit.browser.ui.components.GlobeGlyph
@@ -427,6 +428,12 @@ fun MainBrowserScreen(
                                     onGoHome = { viewModel.goHome() },
                                 )
                             }
+                            // 混合内容提示：HTTPS 页面拦截了 http 明文子资源时给出轻量横幅
+                            MixedContentBanner(
+                                visible = current.mixedContentBlocked > 0 && error == null,
+                                count = current.mixedContentBlocked,
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
                         }
                     }
                 }
@@ -587,6 +594,51 @@ fun MainBrowserScreen(
             dialog = dialog,
             onConfirm = { input -> viewModel.respondJsDialog(confirm = true, input = input) },
             onDismiss = { viewModel.respondJsDialog(confirm = false) },
+        )
+    }
+
+    // ---------- 证书安全警告：未确认前加载保持挂起 ----------
+    state.sslWarning?.let { warning ->
+        ConfirmDialog(
+            title = stringResource(R.string.ssl_warning_title),
+            text = stringResource(
+                R.string.ssl_warning_text,
+                warning.host.ifBlank { warning.url },
+                warning.problem.description,
+            ),
+            confirmLabel = stringResource(R.string.ssl_warning_proceed),
+            onConfirm = { viewModel.respondSslWarning(proceed = true) },
+            onDismiss = { viewModel.respondSslWarning(proceed = false) },
+        )
+    }
+
+    // ---------- 跨站外链跳转确认 ----------
+    state.externalLink?.let { request ->
+        ConfirmDialog(
+            title = stringResource(R.string.external_link_title),
+            text = stringResource(R.string.external_link_text, request.fromHost, request.toHost),
+            confirmLabel = stringResource(R.string.external_link_proceed),
+            onConfirm = { viewModel.respondExternalLink(proceed = true) },
+            onDismiss = { viewModel.respondExternalLink(proceed = false) },
+            destructive = false,
+        )
+    }
+
+    // ---------- 下载确认 ----------
+    state.downloadPrompt?.let { prompt ->
+        val text = if (prompt.host.isNotBlank()) {
+            stringResource(R.string.download_confirm_text, prompt.fileName) + "\n" +
+                stringResource(R.string.download_confirm_from, prompt.host)
+        } else {
+            stringResource(R.string.download_confirm_text, prompt.fileName)
+        }
+        ConfirmDialog(
+            title = stringResource(R.string.download_confirm_title),
+            text = text,
+            confirmLabel = stringResource(R.string.download_confirm_proceed),
+            onConfirm = { viewModel.respondDownloadPrompt(proceed = true) },
+            onDismiss = { viewModel.respondDownloadPrompt(proceed = false) },
+            destructive = false,
         )
     }
 }
@@ -797,6 +849,36 @@ private fun PageLoadingOverlay(visible: Boolean) {
         exit = fadeOut(tween(BrowserMotion.MEDIUM_MS)),
     ) {
         LoadingPlaceholder(modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** 混合内容轻量横幅：HTTPS 页面拦截了 http 明文子资源时提示数量。 */
+@Composable
+private fun MixedContentBanner(visible: Boolean, count: Int, modifier: Modifier = Modifier) {
+    val palette = BrowserDesign.palette
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .clip(BrowserPillShape)
+                .background(palette.dangerSoft)
+                .border(1.dp, palette.hairline, BrowserPillShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WarningGlyph(Modifier.size(14.dp), tint = palette.danger)
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.mixed_content_banner, count),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.danger,
+            )
+        }
     }
 }
 

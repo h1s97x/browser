@@ -162,6 +162,29 @@
     <string name="reader_bg_dark">深色</string>
     <string name="reader_source">来源：%1$s</string>
 
+    <!-- 安全基线 -->
+    <string name="settings_section_security">安全</string>
+    <string name="settings_https_title">HTTPS 访问</string>
+    <string name="settings_https_desc">优先或强制使用加密连接，减少明文传输风险</string>
+    <string name="https_off">关闭</string>
+    <string name="https_prefer">优先</string>
+    <string name="https_only">仅 HTTPS</string>
+    <string name="settings_confirm_external_title">外链跳转确认</string>
+    <string name="settings_confirm_external_desc">跳转到其他站点前先询问</string>
+    <string name="settings_confirm_download_title">下载确认</string>
+    <string name="settings_confirm_download_desc">开始下载前先询问</string>
+    <string name="ssl_warning_title">证书安全警告</string>
+    <string name="ssl_warning_text">「%1$s」的证书存在问题：%2$s。继续访问可能泄露你与该站点之间的数据，确定要忽略警告继续吗？</string>
+    <string name="ssl_warning_proceed">仍要继续</string>
+    <string name="external_link_title">离开当前站点</string>
+    <string name="external_link_text">即将从 %1$s 跳转到 %2$s，是否继续？</string>
+    <string name="external_link_proceed">继续访问</string>
+    <string name="download_confirm_title">确认下载</string>
+    <string name="download_confirm_text">即将下载文件「%1$s」，是否继续？</string>
+    <string name="download_confirm_from">来自 %1$s</string>
+    <string name="download_confirm_proceed">下载</string>
+    <string name="mixed_content_banner">已拦截 %1$d 个不安全的明文请求</string>
+
     <!-- 设置 -->
     <string name="settings_title">设置</string>
     <string name="settings_section_browsing">浏览</string>
