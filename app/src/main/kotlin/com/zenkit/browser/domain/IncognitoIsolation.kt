@@ -61,10 +61,12 @@ object CookieSnapshot {
             }
 
     /** 编码为 `v1` 版本的多行文本，字段内的 `%`、`|`、换行与回车做转义。 */
-    fun encode(entries: List<CookieSnapshotEntry>): String =
-        (listOf(VERSION) + entries.map { entry ->
+    fun encode(entries: List<CookieSnapshotEntry>): String {
+        val lines = entries.map { entry ->
             listOf(entry.url, entry.cookie).joinToString(SEPARATOR) { BrowserStateCodec.escape(it) }
-        }).joinToString("\n")
+        }
+        return (listOf(VERSION) + lines).joinToString("\n")
+    }
 
     /** 解码快照；为空、版本不符或字段缺失时忽略对应行，不抛异常。 */
     fun decode(raw: String?): List<CookieSnapshotEntry> {
