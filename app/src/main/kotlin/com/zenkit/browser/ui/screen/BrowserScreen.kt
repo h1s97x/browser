@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +90,7 @@ import com.zenkit.browser.session.BrowserUiState
 import com.zenkit.browser.session.BrowserViewModel
 import com.zenkit.browser.session.JsDialogRequest
 import com.zenkit.browser.session.JsDialogType
+import com.zenkit.browser.session.RecentlyClosedTab
 import com.zenkit.browser.ui.components.BackGlyph
 import com.zenkit.browser.ui.components.BookmarkGlyph
 import com.zenkit.browser.ui.components.BrowserHaptic
@@ -512,6 +514,28 @@ fun MainBrowserScreen(
                                     tabsSheetOpen = false
                                 },
                                 onClose = { viewModel.closeTab(item.id) },
+                            )
+                        }
+                    }
+                    if (state.recentlyClosed.isNotEmpty()) {
+                        item(key = "recently-closed-header") {
+                            Text(
+                                text = stringResource(R.string.tabs_recently_closed, state.recentlyClosed.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.mutedText,
+                                modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(state.recentlyClosed, key = { "closed-${it.id}" }) { item ->
+                            ClosedTabRow(
+                                tab = item,
+                                onRestore = {
+                                    sheetHaptics(BrowserHaptic.CLICK)
+                                    focusManager.clearFocus()
+                                    if (viewModel.restoreClosedTab(item.id)) {
+                                        tabsSheetOpen = false
+                                    }
+                                },
                             )
                         }
                     }
@@ -1026,6 +1050,66 @@ private fun TabRowItem(
             contentColor = palette.mutedText,
             bordered = false,
             icon = { CloseGlyph(Modifier.size(14.dp), tint = it) },
+        )
+    }
+}
+
+/** 最近关闭的标签页行：点击整行或右侧「恢复」会在新标签页重新打开该网页。 */
+@Composable
+private fun ClosedTabRow(
+    tab: RecentlyClosedTab,
+    onRestore: () -> Unit,
+) {
+    val palette = BrowserDesign.palette
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(BrowserRowShape)
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.98f,
+                haptic = BrowserHaptic.TICK,
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.tabs_restore_desc),
+                onClick = onRestore,
+            )
+            .background(palette.innerTile)
+            .border(1.dp, palette.hairline, BrowserRowShape)
+            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(palette.card),
+            contentAlignment = Alignment.Center,
+        ) {
+            HistoryGlyph(Modifier.size(16.dp), tint = palette.mutedText)
+        }
+        Spacer(Modifier.size(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = tab.displayTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = tab.url,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.size(8.dp))
+        Text(
+            text = stringResource(R.string.tabs_restore),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
