@@ -2,9 +2,11 @@ package com.zenkit.browser.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.zenkit.browser.domain.Bookmark
@@ -12,6 +14,7 @@ import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.BrowserStateCodec
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.PrivacyStorage
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
@@ -41,6 +44,7 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
             prefs[Keys.SEARCH_ENGINE] = next.searchEngine.key
             prefs[Keys.FONT_SCALE] = next.fontScalePercent
             prefs[Keys.THEME_MODE] = next.themeMode.key
+            prefs[Keys.BLOCKING_ENABLED] = next.blockingEnabled
         }
     }
 
@@ -72,6 +76,23 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         }
     }
 
+    override suspend fun updatePrivacy(transform: (PrivacyStorage) -> PrivacyStorage) {
+        appContext.browserPreferences.edit { prefs ->
+            val next = transform(prefs.readPrivacy())
+            prefs[Keys.PRIVACY_ALLOWED_SITES] = next.allowedSites.sorted().joinToString("\n")
+            prefs[Keys.PRIVACY_TOTAL_BLOCKED] = next.totalBlocked.coerceAtLeast(0L)
+        }
+    }
+
+    private fun Preferences.readPrivacy(): PrivacyStorage = PrivacyStorage(
+        allowedSites = this[Keys.PRIVACY_ALLOWED_SITES].orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet(),
+        totalBlocked = this[Keys.PRIVACY_TOTAL_BLOCKED] ?: 0L,
+    )
+
     private fun Preferences.readShortcuts(): List<Shortcut> =
         this[Keys.SHORTCUTS]?.let { BrowserStateCodec.decodeShortcuts(it) } ?: DefaultShortcuts.items
 
@@ -81,12 +102,14 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
             searchEngine = SearchEngine.fromKey(this[Keys.SEARCH_ENGINE]),
             fontScalePercent = this[Keys.FONT_SCALE] ?: BrowserSettings().fontScalePercent,
             themeMode = ThemeMode.fromKey(this[Keys.THEME_MODE]),
+            blockingEnabled = this[Keys.BLOCKING_ENABLED] ?: true,
         ),
         shortcuts = readShortcuts(),
         bookmarks = BrowserStateCodec.decodeBookmarks(this[Keys.BOOKMARKS]),
         history = BrowserStateCodec.decodeHistory(this[Keys.HISTORY]),
         tabs = BrowserStateCodec.decodeTabs(this[Keys.TABS]),
         currentTabIndex = this[Keys.TABS_CURRENT_INDEX] ?: 0,
+        privacy = readPrivacy(),
         loaded = true,
     )
 
@@ -100,5 +123,8 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         val HISTORY = stringPreferencesKey("history")
         val TABS = stringPreferencesKey("tabs")
         val TABS_CURRENT_INDEX = intPreferencesKey("tabs_current_index")
+        val BLOCKING_ENABLED = booleanPreferencesKey("settings_blocking_enabled")
+        val PRIVACY_ALLOWED_SITES = stringPreferencesKey("privacy_allowed_sites")
+        val PRIVACY_TOTAL_BLOCKED = longPreferencesKey("privacy_total_blocked")
     }
 }

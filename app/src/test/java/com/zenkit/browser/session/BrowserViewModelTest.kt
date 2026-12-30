@@ -4,6 +4,7 @@ import android.view.ViewGroup
 import com.zenkit.browser.data.BrowserStore
 import com.zenkit.browser.data.BrowserStoreState
 import com.zenkit.browser.data.Downloader
+import com.zenkit.browser.domain.BlockCategory
 import com.zenkit.browser.domain.Bookmark
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.BrowserSettings
@@ -12,9 +13,11 @@ import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.PrivacyStorage
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
+import com.zenkit.browser.domain.SiteBlockCount
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.web.BrowserWebController
 import com.zenkit.browser.web.BrowserWebListener
@@ -1469,6 +1472,151 @@ class BrowserViewModelTest {
         assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
     }
 
+    // ---------- 隐私拦截 ----------
+
+    @Test
+    fun trackerBlockedUpdatesTabSessionSitesAndPersistedTotal() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://news.example/article")
+        val listener = f.web.listener!!
+        listener.onTrackerBlocked(
+            tabId,
+            "https://www.google-analytics.com/collect",
+            "www.google-analytics.com",
+            "news.example",
+            BlockCategory.ANALYTICS,
+        )
+        listener.onTrackerBlocked(
+            tabId,
+            "https://ad.doubleclick.net/x",
+            "ad.doubleclick.net",
+            "news.example",
+            BlockCategory.ADVERTISING,
+        )
+        val state = f.vm.uiState.value
+        val tab = state.tabs.first { it.id == tabId }
+        assertEquals(2, tab.blocked.count)
+        assertEquals(1, tab.blocked.byCategory[BlockCategory.ANALYTICS])
+        assertEquals(1, tab.blocked.byCategory[BlockCategory.ADVERTISING])
+        assertEquals(2, state.privacy.session.count)
+        assertEquals(2L, state.privacy.total)
+        assertEquals(listOf(SiteBlockCount("news.example", 2)), state.privacy.sites)
+        assertEquals(2L, f.store.current.privacy.totalBlocked)
+    }
+
+    @Test
+    fun blockingPolicyAppliedFromSnapshotAndSettings() = runTest {
+        val f = Fixture()
+        assertEquals(listOf(true to emptySet<String>()), f.web.blockingPolicies)
+        f.vm.setBlockingEnabled(false)
+        assertEquals(false to emptySet<String>(), f.web.blockingPolicies.last())
+        assertFalse(f.store.current.settings.blockingEnabled)
+        assertEquals("已关闭广告与跟踪拦截", f.vm.messages.first())
+        // 重复设置相同值不再下发策略
+        f.vm.setBlockingEnabled(false)
+        assertEquals(2, f.web.blockingPolicies.size)
+    }
+
+    @Test
+    fun toggleSiteBlockingPersistsAllowlistAndNotifiesController() = runTest {
+        val f = Fixture()
+        f.vm.toggleSiteBlocking("News.Example")
+        assertEquals(setOf("news.example"), f.vm.uiState.value.privacy.allowedSites)
+        assertEquals(setOf("news.example"), f.store.current.privacy.allowedSites)
+        assertEquals(true to setOf("news.example"), f.web.blockingPolicies.last())
+        assertEquals("已放行 news.example：刷新页面后生效", f.vm.messages.first())
+        f.vm.toggleSiteBlocking("news.example")
+        assertTrue(f.vm.uiState.value.privacy.allowedSites.isEmpty())
+        assertTrue(f.store.current.privacy.allowedSites.isEmpty())
+        assertEquals("已恢复拦截 news.example 的跟踪请求", f.vm.messages.first())
+    }
+
+    @Test
+    fun blockedCountResetsOnNewNavigation() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.example")
+        f.web.listener!!.onTrackerBlocked(
+            tabId,
+            "https://doubleclick.net/x",
+            "doubleclick.net",
+            "a.example",
+            BlockCategory.ADVERTISING,
+        )
+        assertEquals(1, f.vm.uiState.value.currentTab!!.blocked.count)
+        f.vm.onAddressSubmit("https://b.example")
+        assertEquals(0, f.vm.uiState.value.currentTab!!.blocked.count)
+        assertEquals(1, f.vm.uiState.value.privacy.session.count)
+    }
+
+    @Test
+    fun incognitoBlockingDoesNotPersistTotal() = runTest {
+        val f = Fixture()
+        f.vm.toggleIncognito()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://secret.example")
+        f.web.listener!!.onTrackerBlocked(
+            tabId,
+            "https://doubleclick.net/x",
+            "doubleclick.net",
+            "secret.example",
+            BlockCategory.ADVERTISING,
+        )
+        val state = f.vm.uiState.value
+        assertEquals(1, state.privacy.session.count)
+        assertEquals(0L, state.privacy.total)
+        assertEquals(0L, f.store.current.privacy.totalBlocked)
+    }
+
+    @Test
+    fun clearPrivacyStatsResetsPersistedTotalOnly() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.example")
+        f.web.listener!!.onTrackerBlocked(
+            tabId,
+            "https://doubleclick.net/x",
+            "doubleclick.net",
+            "a.example",
+            BlockCategory.ADVERTISING,
+        )
+        f.vm.clearPrivacyStats()
+        val state = f.vm.uiState.value
+        assertEquals(0L, state.privacy.total)
+        assertEquals(1, state.privacy.session.count)
+        assertEquals(0L, f.store.current.privacy.totalBlocked)
+        assertEquals("已清零累计拦截统计", f.vm.messages.first())
+    }
+
+    @Test
+    fun trackerBlockedForUnknownTabIgnored() = runTest {
+        val f = Fixture()
+        f.web.listener!!.onTrackerBlocked(
+            "missing",
+            "https://doubleclick.net/x",
+            "doubleclick.net",
+            "a.example",
+            BlockCategory.ADVERTISING,
+        )
+        assertEquals(0, f.vm.uiState.value.privacy.session.count)
+        assertEquals(0L, f.store.current.privacy.totalBlocked)
+    }
+
+    @Test
+    fun privacySnapshotRestoresTotalAndAllowlist() = runTest {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                privacy = PrivacyStorage(allowedSites = setOf("a.example"), totalBlocked = 42L),
+            ),
+        )
+        val state = f.vm.uiState.value
+        assertEquals(42L, state.privacy.total)
+        assertEquals(setOf("a.example"), state.privacy.allowedSites)
+        assertEquals(true to setOf("a.example"), f.web.blockingPolicies.last())
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }
@@ -1504,6 +1652,10 @@ private class FakeStore(initial: BrowserStoreState) : BrowserStore {
 
     override suspend fun updateTabs(tabs: List<SavedTab>, currentIndex: Int) {
         _state.update { it.copy(tabs = tabs, currentTabIndex = currentIndex) }
+    }
+
+    override suspend fun updatePrivacy(transform: (PrivacyStorage) -> PrivacyStorage) {
+        _state.update { it.copy(privacy = transform(it.privacy)) }
     }
 
     fun push(state: BrowserStoreState) {
@@ -1576,6 +1728,12 @@ private class FakeWebController : BrowserWebController {
 
     override fun setTextZoom(percent: Int) {
         zoomChanges += percent
+    }
+
+    val blockingPolicies = mutableListOf<Pair<Boolean, Set<String>>>()
+
+    override fun setBlockingPolicy(enabled: Boolean, allowedSites: Set<String>) {
+        blockingPolicies += enabled to allowedSites
     }
 
     override fun destroyTab(tabId: String) {

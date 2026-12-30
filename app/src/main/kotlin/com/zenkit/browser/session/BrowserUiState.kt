@@ -1,5 +1,6 @@
 package com.zenkit.browser.session
 
+import com.zenkit.browser.domain.BlockSummary
 import com.zenkit.browser.domain.Bookmark
 import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserSettings
@@ -8,6 +9,15 @@ import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.Shortcut
+import com.zenkit.browser.domain.SiteBlockCount
+
+/** 隐私拦截面板数据：本次会话计数、累计总数（本地持久化）、按站点计数与放行集合。 */
+data class PrivacyStats(
+    val session: BlockSummary = BlockSummary(),
+    val total: Long = 0L,
+    val sites: List<SiteBlockCount> = emptyList(),
+    val allowedSites: Set<String> = emptySet(),
+)
 
 /** 浏览器主界面的完整状态。 */
 data class BrowserUiState(
@@ -29,6 +39,8 @@ data class BrowserUiState(
     val findInPage: FindInPageState = FindInPageState(),
     /** 最近关闭的标签页：供撤销 / 从关闭列表恢复，仅内存保存，进入或退出无痕时清空。 */
     val recentlyClosed: List<RecentlyClosedTab> = emptyList(),
+    /** 隐私拦截统计（会话计数仅内存，累计总数与放行站点持久化）。 */
+    val privacy: PrivacyStats = PrivacyStats(),
 ) {
     val currentTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()

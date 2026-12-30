@@ -9,6 +9,8 @@ import com.zenkit.browser.data.BrowserStore
 import com.zenkit.browser.data.BrowserStoreState
 import com.zenkit.browser.data.Downloader
 import com.zenkit.browser.domain.AddressResolver
+import com.zenkit.browser.domain.BlockCategory
+import com.zenkit.browser.domain.BlockSummary
 import com.zenkit.browser.domain.BookmarkHtml
 import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserFontSize
@@ -24,6 +26,7 @@ import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ShortcutOps
+import com.zenkit.browser.domain.SiteBlockCount
 import com.zenkit.browser.domain.ThemeMode
 import com.zenkit.browser.web.BrowserWebController
 import com.zenkit.browser.web.BrowserWebListener
@@ -63,6 +66,7 @@ class BrowserViewModel(
     /** 已发生主帧错误的标签：随后到达的 onPageFinished 不能清除错误，也不能写历史。 */
     private val failedTabs = mutableSetOf<String>()
     private var appliedTextZoom: Int? = null
+    private var appliedBlocking: Pair<Boolean, Set<String>>? = null
     private var initialHomepageApplied = false
 
     /** 首次从本地快照恢复标签页后置位，之后不再恢复。 */
@@ -96,12 +100,21 @@ class BrowserViewModel(
                 bookmarks = snapshot.bookmarks,
                 history = snapshot.history,
                 loaded = snapshot.loaded,
+                privacy = state.privacy.copy(
+                    total = snapshot.privacy.totalBlocked,
+                    allowedSites = snapshot.privacy.allowedSites,
+                ),
             )
         }
         val zoom = snapshot.settings.fontScalePercent
         if (appliedTextZoom != zoom) {
             appliedTextZoom = zoom
             webController.setTextZoom(zoom)
+        }
+        val blocking = snapshot.settings.blockingEnabled to snapshot.privacy.allowedSites
+        if (appliedBlocking != blocking) {
+            appliedBlocking = blocking
+            webController.setBlockingPolicy(blocking.first, blocking.second)
         }
         if (snapshot.loaded && !tabsRestored) {
             tabsRestored = true
@@ -169,6 +182,7 @@ class BrowserViewModel(
                 isLoading = true,
                 progress = 0,
                 error = null,
+                blocked = BlockSummary(),
             )
         }
         if (persist) persistTabs()
@@ -234,6 +248,7 @@ class BrowserViewModel(
                 url = target ?: tab.url,
                 isLoading = true,
                 error = null,
+                blocked = BlockSummary(),
             )
         }
     }
@@ -419,6 +434,93 @@ class BrowserViewModel(
         _uiState.update { it.copy(permissionRequest = null) }
         webController.resolvePermissionRequest(request.tabId, request.id, allow && !systemDenied)
         if (systemDenied) emitMessage("未获得系统权限，已拒绝网页请求")
+    }
+
+    // ---------- 隐私拦截 ----------
+
+    override fun onTrackerBlocked(
+        tabId: String,
+        requestUrl: String,
+        host: String,
+        pageHost: String,
+        category: BlockCategory,
+    ) {
+        val state = _uiState.value
+        if (state.tabs.none { it.id == tabId }) return
+        val siteKey = pageHost.ifBlank { host }
+        updateTab(tabId) { it.copy(blocked = it.blocked.plus(category)) }
+        _uiState.update { s ->
+            val sites = if (siteKey.isEmpty()) {
+                s.privacy.sites
+            } else {
+                val exists = s.privacy.sites.any { it.host == siteKey }
+                val updated = if (exists) {
+                    s.privacy.sites.map { if (it.host == siteKey) it.copy(count = it.count + 1) else it }
+                } else {
+                    s.privacy.sites + SiteBlockCount(siteKey, 1)
+                }
+                updated.sortedWith(compareByDescending<SiteBlockCount> { it.count }.thenBy { it.host })
+                    .take(MAX_PRIVACY_SITES)
+            }
+            s.copy(
+                privacy = s.privacy.copy(
+                    session = s.privacy.session.plus(category),
+                    // 无痕模式下的拦截不计入本地累计统计
+                    total = if (s.incognito) s.privacy.total else s.privacy.total + 1,
+                    sites = sites,
+                ),
+            )
+        }
+        if (!state.incognito) {
+            viewModelScope.launch {
+                store.updatePrivacy { it.copy(totalBlocked = it.totalBlocked + 1) }
+            }
+        }
+    }
+
+    /** 广告 / 跟踪拦截总开关。 */
+    fun setBlockingEnabled(enabled: Boolean) {
+        if (_uiState.value.settings.blockingEnabled == enabled) return
+        _uiState.update { it.copy(settings = it.settings.copy(blockingEnabled = enabled)) }
+        applyBlockingPolicy()
+        viewModelScope.launch {
+            store.updateSettings { settings -> settings.copy(blockingEnabled = enabled) }
+        }
+        emitMessage(if (enabled) "已开启广告与跟踪拦截" else "已关闭广告与跟踪拦截")
+    }
+
+    /** 切换某站点的拦截：放行后该站点页面的第三方跟踪请求不再拦截（刷新页面后生效）。 */
+    fun toggleSiteBlocking(host: String) {
+        val key = host.lowercase().trim('.')
+        if (key.isEmpty()) return
+        val allowed = key in _uiState.value.privacy.allowedSites
+        val next = if (allowed) {
+            _uiState.value.privacy.allowedSites - key
+        } else {
+            _uiState.value.privacy.allowedSites + key
+        }
+        _uiState.update { it.copy(privacy = it.privacy.copy(allowedSites = next)) }
+        applyBlockingPolicy()
+        viewModelScope.launch {
+            store.updatePrivacy { it.copy(allowedSites = next) }
+        }
+        emitMessage(if (allowed) "已恢复拦截 $key 的跟踪请求" else "已放行 $key：刷新页面后生效")
+    }
+
+    /** 清零累计拦截统计（不影响本次会话计数与放行站点）。 */
+    fun clearPrivacyStats() {
+        _uiState.update { it.copy(privacy = it.privacy.copy(total = 0)) }
+        viewModelScope.launch {
+            store.updatePrivacy { it.copy(totalBlocked = 0L) }
+        }
+        emitMessage("已清零累计拦截统计")
+    }
+
+    private fun applyBlockingPolicy() {
+        val state = _uiState.value
+        val policy = state.settings.blockingEnabled to state.privacy.allowedSites
+        appliedBlocking = policy
+        webController.setBlockingPolicy(policy.first, policy.second)
     }
 
     // ---------- 页内查找 ----------
@@ -970,6 +1072,9 @@ class BrowserViewModel(
 
         /** 进入无痕会话时最多快照的站点数量，避免历史过多时启动耗时。 */
         private const val MAX_COOKIE_SNAPSHOT_SITES = 100
+
+        /** 隐私面板按站点展示的最大条数。 */
+        private const val MAX_PRIVACY_SITES = 50
 
         /** 供 MainActivity 通过 viewModels 委托创建实例（与其它 ZenKit 应用一致的写法）。 */
         fun factory(

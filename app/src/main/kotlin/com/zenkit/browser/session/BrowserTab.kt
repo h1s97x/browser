@@ -1,5 +1,7 @@
 package com.zenkit.browser.session
 
+import com.zenkit.browser.domain.BlockSummary
+
 /** 主帧加载失败信息。 */
 data class BrowserError(
     val url: String,
@@ -20,6 +22,8 @@ data class BrowserTab(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val error: BrowserError? = null,
+    /** 当前页面已拦截的广告 / 跟踪等子资源计数（新导航时清零）。 */
+    val blocked: BlockSummary = BlockSummary(),
 ) {
     val isHome: Boolean get() = url.isEmpty()
 

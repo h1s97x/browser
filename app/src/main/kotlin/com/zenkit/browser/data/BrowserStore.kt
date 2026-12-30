@@ -4,6 +4,7 @@ import com.zenkit.browser.domain.Bookmark
 import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.PrivacyStorage
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.Shortcut
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ data class BrowserStoreState(
     val history: List<HistoryEntry> = emptyList(),
     val tabs: List<SavedTab> = emptyList(),
     val currentTabIndex: Int = 0,
+    val privacy: PrivacyStorage = PrivacyStorage(),
     val loaded: Boolean = false,
 )
 
@@ -30,4 +32,7 @@ interface BrowserStore {
 
     /** 保存当前标签页列表与选中下标（用于下次启动恢复）。 */
     suspend fun updateTabs(tabs: List<SavedTab>, currentIndex: Int)
+
+    /** 更新隐私拦截持久化数据（放行站点集合与累计拦截总数）。 */
+    suspend fun updatePrivacy(transform: (PrivacyStorage) -> PrivacyStorage)
 }
