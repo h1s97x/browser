@@ -16,7 +16,9 @@ import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.PrivacyStorage
+import com.zenkit.browser.domain.ReaderBackground
 import com.zenkit.browser.domain.ReaderBlockType
+import com.zenkit.browser.domain.ReaderLineSpacing
 import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine

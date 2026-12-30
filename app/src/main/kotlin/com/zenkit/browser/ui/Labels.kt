@@ -5,10 +5,10 @@ import com.zenkit.browser.domain.BlockCategory
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.HttpsPolicy
+import com.zenkit.browser.domain.ReaderBackground
+import com.zenkit.browser.domain.ReaderLineSpacing
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ThemeMode
-import com.zenkit.browser.session.ReaderBackground
-import com.zenkit.browser.session.ReaderLineSpacing
 
 /** 领域枚举到中文文案资源的映射，UI 与提示共用。 */
 fun ThemeMode.labelRes(): Int = when (this) {

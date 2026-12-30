@@ -1,20 +1,8 @@
 package com.zenkit.browser.session
 
 import com.zenkit.browser.domain.ReaderArticle
-
-/** 阅读模式背景配色（浅色 / 纸张 / 深色，深色主题下各界面自动取对应暗色变体）。 */
-enum class ReaderBackground {
-    LIGHT,
-    PAPER,
-    DARK,
-}
-
-/** 阅读模式行距档位。 */
-enum class ReaderLineSpacing(val factor: Float) {
-    COMPACT(1.45f),
-    NORMAL(1.7f),
-    RELAXED(2.0f),
-}
+import com.zenkit.browser.domain.ReaderBackground
+import com.zenkit.browser.domain.ReaderLineSpacing
 
 /**
  * 阅读模式状态：绑定到某个标签页的一次提取结果与排版偏好。

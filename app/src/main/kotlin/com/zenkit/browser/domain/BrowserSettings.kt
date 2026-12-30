@@ -9,6 +9,9 @@ package com.zenkit.browser.domain
  * @param httpsPolicy HTTPS 访问策略：关闭 / 优先（失败回退）/ 仅 HTTPS。
  * @param confirmExternalLinks 跨站外链跳转前是否需要用户确认。
  * @param confirmDownloads 下载开始前是否需要用户确认。
+ * @param readerFontIndex 阅读模式正文字号下标（默认 1）。
+ * @param readerBackground 阅读模式背景配色。
+ * @param readerLineSpacing 阅读模式行距档位。
  */
 data class BrowserSettings(
     val homepage: String = "",
@@ -19,4 +22,7 @@ data class BrowserSettings(
     val httpsPolicy: HttpsPolicy = HttpsPolicy.OFF,
     val confirmExternalLinks: Boolean = false,
     val confirmDownloads: Boolean = false,
+    val readerFontIndex: Int = 1,
+    val readerBackground: ReaderBackground = ReaderBackground.LIGHT,
+    val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.NORMAL,
 )

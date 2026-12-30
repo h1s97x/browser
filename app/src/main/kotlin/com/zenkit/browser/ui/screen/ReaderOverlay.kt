@@ -27,10 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.browser.R
+import com.zenkit.browser.domain.ReaderBackground
 import com.zenkit.browser.domain.ReaderBlockType
+import com.zenkit.browser.domain.ReaderLineSpacing
 import com.zenkit.browser.domain.WebUrls
-import com.zenkit.browser.session.ReaderBackground
-import com.zenkit.browser.session.ReaderLineSpacing
 import com.zenkit.browser.session.ReaderState
 import com.zenkit.browser.ui.components.BackGlyph
 import com.zenkit.browser.ui.labelRes

@@ -48,5 +48,13 @@ class DomainDefaultsTest {
         assertEquals(SearchEngine.entries.size, SearchEngine.entries.map { it.key }.toSet().size)
         for (engine in SearchEngine.entries) assertEquals(engine, SearchEngine.fromKey(engine.key))
         for (size in BrowserFontSize.entries) assertEquals(size, BrowserFontSize.fromPercent(size.percent))
+        assertEquals(ReaderBackground.entries.size, ReaderBackground.entries.map { it.key }.toSet().size)
+        for (background in ReaderBackground.entries) assertEquals(background, ReaderBackground.fromKey(background.key))
+        assertEquals(ReaderBackground.LIGHT, ReaderBackground.fromKey(null))
+        assertEquals(ReaderBackground.LIGHT, ReaderBackground.fromKey("nope"))
+        assertEquals(ReaderLineSpacing.entries.size, ReaderLineSpacing.entries.map { it.key }.toSet().size)
+        for (spacing in ReaderLineSpacing.entries) assertEquals(spacing, ReaderLineSpacing.fromKey(spacing.key))
+        assertEquals(ReaderLineSpacing.NORMAL, ReaderLineSpacing.fromKey(null))
+        assertEquals(ReaderLineSpacing.NORMAL, ReaderLineSpacing.fromKey("nope"))
     }
 }
