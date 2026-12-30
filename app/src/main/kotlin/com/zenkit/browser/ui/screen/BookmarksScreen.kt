@@ -1,5 +1,7 @@
 package com.zenkit.browser.ui.screen
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,10 +49,14 @@ import com.zenkit.browser.ui.components.SearchField
 import com.zenkit.browser.ui.components.SubPageContainer
 import com.zenkit.browser.ui.components.TrashGlyph
 import com.zenkit.browser.ui.components.clickableWithFeedback
+import com.zenkit.browser.ui.readBookmarkHtml
 import com.zenkit.browser.ui.theme.BrowserCardShape
 import com.zenkit.browser.ui.theme.BrowserDesign
+import com.zenkit.browser.ui.writeBookmarkHtml
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
-/** 书签页：本地搜索、点击打开、单条删除；数据加载中显示流光骨架。 */
+/** 书签页：本地搜索、点击打开、单条删除，以及标准 HTML 书签文件的导入 / 导出；数据加载中显示流光骨架。 */
 @Composable
 fun BookmarksScreen(
     bookmarks: List<Bookmark>,
@@ -56,15 +64,65 @@ fun BookmarksScreen(
     onOpen: (String) -> Unit,
     onRemove: (String) -> Unit,
     onBack: () -> Unit,
+    onExportRequest: () -> String?,
+    onExportFinished: (Boolean, Int) -> Unit,
+    onImportText: (String) -> Unit,
+    onImportFailed: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(bookmarks, query) { BookmarkOps.search(bookmarks, query) }
+    val context = LocalContext.current
+    // 导出内容在拉起系统「保存文件」选择器前暂存，用户选定位置后再写入
+    var pendingExport by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        val pending = pendingExport
+        pendingExport = null
+        if (uri != null && pending != null) {
+            onExportFinished(writeBookmarkHtml(context, uri, pending.first), pending.second)
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val html = readBookmarkHtml(context, uri)
+            if (html == null) onImportFailed() else onImportText(html)
+        }
+    }
 
     SubPageContainer {
         PageHeader(
             title = stringResource(R.string.bookmarks_title),
             subtitle = if (bookmarks.isNotEmpty()) stringResource(R.string.list_count, bookmarks.size) else null,
             onBack = onBack,
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            importLauncher.launch(
+                                arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"),
+                            )
+                        },
+                    ) {
+                        Text(text = stringResource(R.string.bookmarks_import))
+                    }
+                    TextButton(
+                        onClick = {
+                            val html = onExportRequest()
+                            if (html != null) {
+                                pendingExport = html to bookmarks.size
+                                val date = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                                try {
+                                    exportLauncher.launch("bookmarks-$date.html")
+                                } catch (_: Exception) {
+                                    pendingExport = null
+                                    onExportFinished(false, 0)
+                                }
+                            }
+                        },
+                    ) {
+                        Text(text = stringResource(R.string.bookmarks_export))
+                    }
+                }
+            },
         )
         SearchField(
             value = query,

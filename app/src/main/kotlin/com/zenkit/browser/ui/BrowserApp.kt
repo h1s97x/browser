@@ -169,6 +169,10 @@ fun BrowserApp(
                         },
                         onRemove = { id -> viewModel.removeBookmark(id) },
                         onBack = { route = BrowserRoute.MAIN },
+                        onExportRequest = { viewModel.exportBookmarksHtml() },
+                        onExportFinished = { success, count -> viewModel.onBookmarksExported(success, count) },
+                        onImportText = { html -> viewModel.importBookmarksHtml(html) },
+                        onImportFailed = { viewModel.onBookmarkImportFailed() },
                     )
 
                     BrowserRoute.HISTORY -> HistoryScreen(

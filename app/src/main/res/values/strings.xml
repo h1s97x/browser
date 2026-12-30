@@ -35,6 +35,9 @@
     <string name="tabs_title">标签页（%1$d）</string>
     <string name="tabs_new">新建标签页</string>
     <string name="tabs_close_desc">关闭标签页</string>
+    <string name="tabs_recently_closed">最近关闭（%1$d）</string>
+    <string name="tabs_restore">恢复</string>
+    <string name="tabs_restore_desc">恢复该标签页</string>
     <string name="clear_address_desc">清空地址栏</string>
     <string name="address_stop_desc">停止加载</string>
     <string name="page_loading">正在加载…</string>
@@ -94,6 +97,8 @@
     <string name="bookmarks_empty_title">还没有书签</string>
     <string name="bookmarks_empty_desc">打开网页后点底部星标即可收藏</string>
     <string name="bookmark_delete_desc">删除书签</string>
+    <string name="bookmarks_import">导入</string>
+    <string name="bookmarks_export">导出</string>
 
     <!-- 历史记录 -->
     <string name="history_title">历史记录</string>

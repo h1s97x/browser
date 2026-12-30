@@ -9,6 +9,7 @@ import com.zenkit.browser.data.BrowserStore
 import com.zenkit.browser.data.BrowserStoreState
 import com.zenkit.browser.data.Downloader
 import com.zenkit.browser.domain.AddressResolver
+import com.zenkit.browser.domain.BookmarkHtml
 import com.zenkit.browser.domain.BookmarkOps
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.CookieSnapshot
@@ -591,6 +592,63 @@ class BrowserViewModel(
             store.updateBookmarks { list -> BookmarkOps.remove(list, id) }
         }
         emitMessage("已删除书签")
+    }
+
+    /** 生成标准 HTML 书签文件内容（Netscape 格式）；没有书签时提示并返回 null。 */
+    fun exportBookmarksHtml(): String? {
+        val list = _uiState.value.bookmarks
+        if (list.isEmpty()) {
+            emitMessage("还没有书签可导出")
+            return null
+        }
+        return BookmarkHtml.render(list)
+    }
+
+    /** 报告导出结果：写入成功提示数量，失败提示重试。 */
+    fun onBookmarksExported(success: Boolean, count: Int) {
+        if (success) {
+            emitMessage("已导出 $count 个书签")
+        } else {
+            emitMessage("导出失败，请重试")
+        }
+    }
+
+    /**
+     * 解析并合并标准 HTML 书签文件：导入项排在现有书签之前，重复 URL 更新标题并计入「更新」，
+     * 无效或重复链接计入「跳过」。没有可导入条目时提示并返回 false。
+     */
+    fun importBookmarksHtml(html: String): Boolean {
+        val parsed = BookmarkHtml.parse(html)
+        if (parsed.entries.isEmpty()) {
+            val message = if (parsed.skipped > 0) {
+                "未找到可导入的书签（已跳过 ${parsed.skipped} 条无效链接）"
+            } else {
+                "未找到可导入的书签"
+            }
+            emitMessage(message)
+            return false
+        }
+        viewModelScope.launch {
+            var added = 0
+            var updated = 0
+            store.updateBookmarks { list ->
+                val merged = BookmarkHtml.merge(list, parsed.entries, clock(), idGen)
+                added = merged.added
+                updated = merged.updated
+                merged.bookmarks
+            }
+            val message = buildString {
+                append("已导入书签：新增 $added 项，更新 $updated 项")
+                if (parsed.skipped > 0) append("，跳过 ${parsed.skipped} 项")
+            }
+            emitMessage(message)
+        }
+        return true
+    }
+
+    /** 读取或写入书签文件失败时的统一提示。 */
+    fun onBookmarkImportFailed() {
+        emitMessage("导入失败，请检查文件后重试")
     }
 
     // ---------- 历史记录 ----------

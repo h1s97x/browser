@@ -1308,6 +1308,75 @@ class BrowserViewModelTest {
         assertNull(f.vm.uiState.value.permissionRequest)
     }
 
+    @Test
+    fun exportBookmarksHtmlReturnsContentOrMessageWhenEmpty() = runTest {
+        val f = Fixture()
+        assertNull(f.vm.exportBookmarksHtml())
+        assertEquals("还没有书签可导出", f.vm.messages.first())
+
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://example.com/a?x=1&y=2")
+        f.web.listener!!.onReceivedTitle(tabId, "Example & Co")
+        f.vm.toggleBookmark()
+        assertEquals("已添加书签", f.vm.messages.first())
+
+        val html = f.vm.exportBookmarksHtml()
+        assertNotNull(html)
+        assertTrue(html.startsWith("<!DOCTYPE NETSCAPE-Bookmark-file-1>"))
+        assertTrue(html.contains("HREF=\"https://example.com/a?x=1&amp;y=2\""))
+        assertTrue(html.contains(">Example &amp; Co</A>"))
+        assertTrue(html.contains("ADD_DATE=\"1\""))
+    }
+
+    @Test
+    fun exportAndImportFileResultMessages() = runTest {
+        val f = Fixture()
+        f.vm.onBookmarksExported(true, 3)
+        assertEquals("已导出 3 个书签", f.vm.messages.first())
+        f.vm.onBookmarksExported(false, 0)
+        assertEquals("导出失败，请重试", f.vm.messages.first())
+        f.vm.onBookmarkImportFailed()
+        assertEquals("导入失败，请检查文件后重试", f.vm.messages.first())
+    }
+
+    @Test
+    fun importBookmarksHtmlMergesIntoStoreAndReportsCounts() = runTest {
+        val f = Fixture(
+            BrowserStoreState(
+                loaded = true,
+                bookmarks = listOf(Bookmark("old", "旧标题", "https://b.com", 100L)),
+            ),
+        )
+        val html = """
+            <!DOCTYPE NETSCAPE-Bookmark-file-1>
+            <DL><p>
+            <DT><A HREF="https://a.com" ADD_DATE="1700000100">站点 A</A>
+            <DT><A HREF="https://b.com">新标题 B</A>
+            <DT><A HREF="javascript:alert(1)">脚本</A>
+            </DL><p>
+        """.trimIndent()
+        assertTrue(f.vm.importBookmarksHtml(html))
+        assertEquals("已导入书签：新增 1 项，更新 1 项，跳过 1 项", f.vm.messages.first())
+        val state = f.vm.uiState.value
+        assertEquals(listOf("https://a.com", "https://b.com"), state.bookmarks.map { it.url })
+        assertEquals("站点 A", state.bookmarks[0].title)
+        assertEquals(1700000100000L, state.bookmarks[0].createdAt)
+        assertEquals("新标题 B", state.bookmarks[1].title)
+        assertEquals("old", state.bookmarks[1].id)
+        assertEquals(100L, state.bookmarks[1].createdAt)
+        assertEquals(state.bookmarks, f.store.current.bookmarks)
+    }
+
+    @Test
+    fun importBookmarksHtmlRejectsEmptyOrInvalidContent() = runTest {
+        val f = Fixture()
+        assertFalse(f.vm.importBookmarksHtml("<html><body>没有书签</body></html>"))
+        assertEquals("未找到可导入的书签", f.vm.messages.first())
+        assertFalse(f.vm.importBookmarksHtml("<A HREF=\"javascript:void(0)\">x</A>"))
+        assertEquals("未找到可导入的书签（已跳过 1 条无效链接）", f.vm.messages.first())
+        assertTrue(f.store.current.bookmarks.isEmpty())
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }
