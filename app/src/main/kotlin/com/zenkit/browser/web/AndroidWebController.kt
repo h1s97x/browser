@@ -8,8 +8,10 @@ import android.os.Looper
 import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -20,6 +22,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.zenkit.browser.domain.CookieSnapshot
 import com.zenkit.browser.domain.CookieSnapshotEntry
+import com.zenkit.browser.domain.PagePermissionDecision
+import com.zenkit.browser.domain.PagePermissionRequest
+import com.zenkit.browser.domain.PagePermissionType
+import com.zenkit.browser.domain.PagePermissions
 import com.zenkit.browser.session.JsDialogRequest
 import com.zenkit.browser.session.JsDialogType
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,9 +49,16 @@ class AndroidWebController(context: Context) : BrowserWebController {
     private var fileChooser: BrowserFileChooser? = null
     private var fileChooserSeq = 0L
     private var pendingFileRequest: PendingFileRequest? = null
+    private var permissionSeq = 0L
+    private val pendingPermissions = mutableMapOf<String, PendingPermission>()
 
     private data class PendingJsDialog(val tabId: String, val result: JsResult)
     private data class PendingFileRequest(val id: Long, val callback: ValueCallback<Array<Uri>>)
+    private data class PendingPermission(
+        val tabId: String,
+        val allow: () -> Unit,
+        val deny: () -> Unit,
+    )
 
     override var listener: BrowserWebListener? = null
 
@@ -94,6 +107,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
 
     override fun destroyTab(tabId: String) {
         cancelJsDialogs(tabId)
+        cancelPermissionsForTab(tabId)
         val webView = webViews.remove(tabId) ?: return
         (webView.parent as? ViewGroup)?.removeView(webView)
         try {
@@ -110,7 +124,49 @@ class AndroidWebController(context: Context) : BrowserWebController {
     override fun destroyAll() {
         cancelAllJsDialogs()
         cancelPendingFileRequest()
+        cancelAllPermissions()
         webViews.keys.toList().forEach { destroyTab(it) }
+    }
+
+    override fun resolvePermissionRequest(tabId: String, requestId: String, allow: Boolean) {
+        val pending = pendingPermissions[requestId] ?: return
+        if (pending.tabId != tabId) return
+        pendingPermissions.remove(requestId)
+        runCatching { if (allow) pending.allow() else pending.deny() }
+    }
+
+    private fun enqueuePermission(
+        tabId: String,
+        origin: String,
+        types: List<PagePermissionType>,
+        allow: () -> Unit,
+        deny: () -> Unit,
+    ) {
+        val currentListener = listener
+        if (currentListener == null) {
+            runCatching { deny() }
+            return
+        }
+        val requestId = "perm-${++permissionSeq}"
+        pendingPermissions[requestId] = PendingPermission(tabId, allow, deny)
+        currentListener.onPermissionRequested(
+            tabId,
+            PagePermissionRequest(id = requestId, tabId = tabId, origin = origin, types = types),
+        )
+    }
+
+    private fun cancelPermissionsForTab(tabId: String) {
+        val ids = pendingPermissions.filterValues { it.tabId == tabId }.keys.toList()
+        ids.forEach { id ->
+            pendingPermissions.remove(id)?.let { pending -> runCatching { pending.deny() } }
+        }
+        if (ids.isNotEmpty()) listener?.onPermissionRequestCancelled(tabId)
+    }
+
+    private fun cancelAllPermissions() {
+        val pendings = pendingPermissions.values.toList()
+        pendingPermissions.clear()
+        pendings.forEach { pending -> runCatching { pending.deny() } }
     }
 
     override fun setFileChooser(chooser: BrowserFileChooser?) {
@@ -345,6 +401,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
             // 允许页面用 target=_blank / window.open 请求新窗口，由 onCreateWindow 转成新标签页
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
+            setGeolocationEnabled(true)
             textZoom = textZoomPercent
         }
         webView.webViewClient = object : WebViewClient() {
@@ -448,6 +505,42 @@ class AndroidWebController(context: Context) : BrowserWebController {
                     }
                 }
                 return true
+            }
+
+            /** 网页请求摄像头 / 麦克风等权限：受保护媒体直接允许，不支持的拒绝，其余弹窗询问用户。 */
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val resources = request.resources?.toList().orEmpty()
+                val allow: () -> Unit = { runCatching { request.grant(request.resources) } }
+                val deny: () -> Unit = { runCatching { request.deny() } }
+                when (val decision = PagePermissions.classify(resources)) {
+                    is PagePermissionDecision.AutoAllow -> allow()
+                    is PagePermissionDecision.AutoDeny -> deny()
+                    is PagePermissionDecision.Prompt -> enqueuePermission(
+                        tabId = tabId,
+                        origin = PagePermissions.originLabel(request.origin?.toString().orEmpty()),
+                        types = decision.types,
+                        allow = allow,
+                        deny = deny,
+                    )
+                }
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?,
+            ) {
+                if (origin.isNullOrBlank() || callback == null) return
+                enqueuePermission(
+                    tabId = tabId,
+                    origin = PagePermissions.originLabel(origin),
+                    types = listOf(PagePermissionType.LOCATION),
+                    allow = { runCatching { callback.invoke(origin, true, false) }; Unit },
+                    deny = { runCatching { callback.invoke(origin, false, false) }; Unit },
+                )
+            }
+
+            override fun onGeolocationPermissionsHidePrompt() {
+                cancelPermissionsForTab(tabId)
             }
 
             override fun onCreateWindow(

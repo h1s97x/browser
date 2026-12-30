@@ -3,6 +3,7 @@ package com.zenkit.browser.web
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.session.JsDialogRequest
 
 /** WebView 事件回调（均在主线程触发）。 */
@@ -30,6 +31,15 @@ interface BrowserWebListener {
 
     /** 页内查找结果：`activeMatchIndex` 为 1 基的当前匹配序号（0 表示无匹配），`matchesCount` 为匹配总数。 */
     fun onFindResult(tabId: String, activeMatchIndex: Int, matchesCount: Int) {}
+
+    /**
+     * 网页请求权限（摄像头 / 麦克风 / 定位等）；由上层弹窗询问后调用
+     * [BrowserWebController.resolvePermissionRequest]。每个请求必须先被允许或拒绝。
+     */
+    fun onPermissionRequested(tabId: String, request: PagePermissionRequest) {}
+
+    /** 网页或 WebView 主动取消了挂起的权限请求（如定位提示被隐藏）；上层应收起对应弹窗。 */
+    fun onPermissionRequestCancelled(tabId: String) {}
 }
 
 /** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
@@ -101,4 +111,7 @@ interface BrowserWebController {
 
     /** 应用启动时调用：若上次停留在无痕会话（进程被回收等），清理残留无痕数据并恢复普通 Cookie 快照。 */
     fun recoverIncognitoSessionIfNeeded() = Unit
+
+    /** 回传网页权限请求的用户选择：`allow = true` 允许，`false` 拒绝；未知 [requestId] 直接忽略。 */
+    fun resolvePermissionRequest(tabId: String, requestId: String, allow: Boolean) = Unit
 }
