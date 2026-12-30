@@ -34,11 +34,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,7 +86,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.AddressResolver
+import com.zenkit.browser.domain.AddressSuggestion
+import com.zenkit.browser.domain.AddressSuggestions
 import com.zenkit.browser.domain.RecentlyClosedTab
+import com.zenkit.browser.domain.SuggestionSource
 import com.zenkit.browser.session.BrowserError
 import com.zenkit.browser.session.BrowserTab
 import com.zenkit.browser.session.BrowserUiState
@@ -174,6 +179,15 @@ fun MainBrowserScreen(
                 viewModel.navigateCurrentTab(resolved)
                 focusManager.clearFocus()
             }
+        }
+    }
+
+    // 地址栏聚焦且有输入时，从书签与历史中给出联想建议（网址 / 标题匹配，书签优先）。
+    val suggestions = remember(address, addressFocused, state.bookmarks, state.history) {
+        if (addressFocused) {
+            AddressSuggestions.suggest(address, state.bookmarks, state.history)
+        } else {
+            emptyList()
         }
     }
 
@@ -436,6 +450,18 @@ fun MainBrowserScreen(
                             )
                         }
                     }
+                }
+                // 地址栏联想下拉：覆盖在内容区顶部，点击即导航并收起键盘
+                if (addressFocused && suggestions.isNotEmpty()) {
+                    AddressSuggestionPanel(
+                        suggestions = suggestions,
+                        onPick = { suggestion ->
+                            address = suggestion.url
+                            viewModel.navigateCurrentTab(suggestion.url)
+                            focusManager.clearFocus()
+                        },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
                 }
             }
 
@@ -938,6 +964,77 @@ private fun LoadingPlaceholder(modifier: Modifier = Modifier) {
                 text = stringResource(R.string.page_loading),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.mutedText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddressSuggestionPanel(
+    suggestions: List<AddressSuggestion>,
+    onPick: (AddressSuggestion) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = BrowserDesign.palette
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp)
+            .clip(BrowserMenuShape)
+            .background(palette.card)
+            .border(1.dp, palette.cardBorder, BrowserMenuShape)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 4.dp),
+    ) {
+        suggestions.forEach { suggestion ->
+            AddressSuggestionRow(suggestion = suggestion, onPick = onPick)
+        }
+    }
+}
+
+@Composable
+private fun AddressSuggestionRow(
+    suggestion: AddressSuggestion,
+    onPick: (AddressSuggestion) -> Unit,
+) {
+    val palette = BrowserDesign.palette
+    val interaction = remember { MutableInteractionSource() }
+    val isBookmark = suggestion.source == SuggestionSource.BOOKMARK
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                role = Role.Button,
+                onClick = { onPick(suggestion) },
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isBookmark) {
+            StarGlyph(
+                filled = true,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        } else {
+            HistoryGlyph(Modifier.size(16.dp), tint = palette.mutedText)
+        }
+        Spacer(Modifier.size(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = suggestion.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = suggestion.url,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
