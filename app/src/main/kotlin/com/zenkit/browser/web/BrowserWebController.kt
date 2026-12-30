@@ -62,6 +62,12 @@ interface BrowserWebListener {
         pageHost: String,
         category: BlockCategory,
     ) {}
+
+    /**
+     * 阅读模式正文提取脚本执行完成（主线程回调）；[payload] 为编码后的正文记录串，
+     * 提取失败或页面不可用时为 null / "null"，由上层解码并决定回退。
+     */
+    fun onReaderExtracted(tabId: String, payload: String?) {}
 }
 
 /** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
@@ -151,4 +157,10 @@ interface BrowserWebController {
         contentDisposition: String?,
         mimeType: String?,
     ): Boolean = false
+
+    /**
+     * 在标签页中执行阅读模式正文提取脚本；返回 false 表示无法发起（标签页不存在 / 非主线程）。
+     * 结果通过 [BrowserWebListener.onReaderExtracted] 回调，不改动页面本身。
+     */
+    fun requestReaderExtraction(tabId: String): Boolean = false
 }

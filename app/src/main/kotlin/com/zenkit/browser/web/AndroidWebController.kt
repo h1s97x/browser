@@ -193,6 +193,84 @@ class AndroidWebController(context: Context) : BrowserWebController {
         }
     }
 
+    override fun requestReaderExtraction(tabId: String): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
+        val webView = webViews[tabId] ?: return false
+        return try {
+            webView.evaluateJavascript(buildReaderExtractionScript()) { result ->
+                if (webViews.containsKey(tabId)) listener?.onReaderExtracted(tabId, result)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * 阅读模式提取脚本：克隆 body 后剔除导航 / 脚本等噪声，按段落文本量给容器打分
+     * （article / main 加权、链接密度过高降权），选出最佳容器后按页面顺序收集
+     * 标题 / 段落 / 引用 / 列表项，输出 `K.<encodeURIComponent(text)>` 逗号串；正文过短返回 null。
+     */
+    private fun buildReaderExtractionScript(): String = """
+        (function(){
+          try {
+            var body = document.body;
+            if (!body) { return null; }
+            var clone = body.cloneNode(true);
+            var junk = clone.querySelectorAll(
+              'script,style,noscript,nav,aside,footer,header,form,iframe,svg,button,input,select,textarea,' +
+              '[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true]'
+            );
+            for (var i = 0; i < junk.length; i++) { junk[i].parentNode.removeChild(junk[i]); }
+            function score(el){
+              var s = 0;
+              var ps = el.querySelectorAll('p');
+              for (var j = 0; j < ps.length; j++) {
+                var t = (ps[j].textContent || '').trim();
+                if (t.length > 40) { s += t.length; }
+              }
+              var text = (el.textContent || '').length || 1;
+              var links = el.querySelectorAll('a');
+              var linkText = 0;
+              for (var k = 0; k < links.length; k++) { linkText += (links[k].textContent || '').length; }
+              if (linkText / text > 0.5) { s = s * 0.3; }
+              return s;
+            }
+            var candidates = clone.querySelectorAll('article,main,[role=main],div,section');
+            var best = null;
+            var bestScore = 0;
+            for (var c = 0; c < candidates.length; c++) {
+              var el = candidates[c];
+              var s = score(el);
+              if (el.tagName === 'ARTICLE' || el.tagName === 'MAIN') { s *= 1.5; }
+              if (s > bestScore) { bestScore = s; best = el; }
+            }
+            var root = best || clone;
+            var records = [];
+            var title = (document.title || '').trim();
+            if (title) { records.push('T.' + encodeURIComponent(title)); }
+            var nodes = root.querySelectorAll('h1,h2,h3,h4,p,blockquote,li,pre');
+            var seen = {};
+            var total = 0;
+            for (var n = 0; n < nodes.length && records.length < 601; n++) {
+              var node = nodes[n];
+              var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+              if (!text || seen[text]) { continue; }
+              seen[text] = 1;
+              var tag = node.tagName;
+              var kind = 'P';
+              if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4') { kind = 'H'; }
+              else if (tag === 'BLOCKQUOTE') { kind = 'Q'; }
+              else if (tag === 'LI') { kind = 'L'; }
+              records.push(kind + '.' + encodeURIComponent(text));
+              total += text.length;
+            }
+            if (total < 120) { return null; }
+            return records.join(',');
+          } catch (e) { return null; }
+        })()
+    """.trimIndent()
+
     /** 读取 blob 的脚本：fetch -> blob -> 按 256 KB 切片 FileReader.readAsDataURL -> 桥接回传 base64 分片。 */
     private fun buildBlobFetchScript(requestId: String, url: String): String {
         val rid = JSONObject.quote(requestId)
