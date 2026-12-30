@@ -1128,6 +1128,106 @@ class BrowserViewModelTest {
         assertNull(f.downloads.onFinished)
     }
 
+    @Test
+    fun permissionRequestShowsDialogAndResolvesAllowOrDeny() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        val request = com.zenkit.browser.domain.PagePermissionRequest(
+            id = "perm-1",
+            tabId = tabId,
+            origin = "https://example.com",
+            types = listOf(
+                com.zenkit.browser.domain.PagePermissionType.CAMERA,
+                com.zenkit.browser.domain.PagePermissionType.MICROPHONE,
+            ),
+        )
+        f.web.listener!!.onPermissionRequested(tabId, request)
+        assertEquals(request, f.vm.uiState.value.permissionRequest)
+
+        f.vm.respondPermission(true)
+        assertNull(f.vm.uiState.value.permissionRequest)
+        assertEquals(
+            listOf(ResolvedPermission(tabId, "perm-1", true)),
+            f.web.resolvedPermissions,
+        )
+
+        f.web.listener!!.onPermissionRequested(tabId, request.copy(id = "perm-2"))
+        f.vm.respondPermission(false)
+        assertEquals(
+            listOf(
+                ResolvedPermission(tabId, "perm-1", true),
+                ResolvedPermission(tabId, "perm-2", false),
+            ),
+            f.web.resolvedPermissions,
+        )
+        // 没有挂起请求时重复回答无效果
+        f.vm.respondPermission(true)
+        assertEquals(2, f.web.resolvedPermissions.size)
+    }
+
+    @Test
+    fun permissionSystemDeniedDeniesAndEmitsMessage() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        val request = com.zenkit.browser.domain.PagePermissionRequest(
+            id = "perm-1",
+            tabId = tabId,
+            origin = "https://example.com",
+            types = listOf(com.zenkit.browser.domain.PagePermissionType.CAMERA),
+        )
+        f.web.listener!!.onPermissionRequested(tabId, request)
+        f.vm.respondPermission(allow = true, systemDenied = true)
+        assertNull(f.vm.uiState.value.permissionRequest)
+        assertEquals(listOf(ResolvedPermission(tabId, "perm-1", false)), f.web.resolvedPermissions)
+        assertEquals("未获得系统权限，已拒绝网页请求", f.vm.messages.first())
+    }
+
+    @Test
+    fun permissionRequestAutoDeniesWhenBusyOrTabMissing() {
+        val f = Fixture()
+        val tabId = f.tabId
+        val first = com.zenkit.browser.domain.PagePermissionRequest(
+            id = "perm-1",
+            tabId = tabId,
+            origin = "https://a.com",
+            types = listOf(com.zenkit.browser.domain.PagePermissionType.LOCATION),
+        )
+        val second = first.copy(id = "perm-2", origin = "https://b.com")
+        f.web.listener!!.onPermissionRequested(tabId, first)
+        f.web.listener!!.onPermissionRequested(tabId, second)
+        assertEquals(first, f.vm.uiState.value.permissionRequest)
+        assertEquals(listOf(ResolvedPermission(tabId, "perm-2", false)), f.web.resolvedPermissions)
+
+        f.web.listener!!.onPermissionRequested("ghost", second.copy(id = "perm-3"))
+        assertEquals(listOf(ResolvedPermission(tabId, "perm-2", false), ResolvedPermission("ghost", "perm-3", false)), f.web.resolvedPermissions)
+        assertEquals(first, f.vm.uiState.value.permissionRequest)
+    }
+
+    @Test
+    fun permissionRequestClearedOnCancelCloseTabAndGoHome() {
+        val f = Fixture()
+        val tabId = f.tabId
+        val request = com.zenkit.browser.domain.PagePermissionRequest(
+            id = "perm-1",
+            tabId = tabId,
+            origin = "https://a.com",
+            types = listOf(com.zenkit.browser.domain.PagePermissionType.CAMERA),
+        )
+        f.web.listener!!.onPermissionRequested(tabId, request)
+        f.web.listener!!.onPermissionRequestCancelled("other-tab")
+        assertEquals(request, f.vm.uiState.value.permissionRequest)
+        f.web.listener!!.onPermissionRequestCancelled(tabId)
+        assertNull(f.vm.uiState.value.permissionRequest)
+
+        f.web.listener!!.onPermissionRequested(tabId, request.copy(id = "perm-2"))
+        f.vm.goHome()
+        assertNull(f.vm.uiState.value.permissionRequest)
+
+        f.web.listener!!.onPermissionRequested(tabId, request.copy(id = "perm-3"))
+        f.vm.closeTab(tabId)
+        assertNull(f.vm.uiState.value.permissionRequest)
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }
@@ -1175,6 +1275,12 @@ private data class ResolvedJsDialog(
     val requestId: String,
     val confirm: Boolean,
     val input: String?,
+)
+
+private data class ResolvedPermission(
+    val tabId: String,
+    val requestId: String,
+    val allow: Boolean,
 )
 
 private class FakeWebController : BrowserWebController {
@@ -1279,6 +1385,12 @@ private class FakeWebController : BrowserWebController {
 
     override fun recoverIncognitoSessionIfNeeded() {
         recoverIncognitoCalls++
+    }
+
+    val resolvedPermissions = mutableListOf<ResolvedPermission>()
+
+    override fun resolvePermissionRequest(tabId: String, requestId: String, allow: Boolean) {
+        resolvedPermissions += ResolvedPermission(tabId, requestId, allow)
     }
 }
 

@@ -15,6 +15,7 @@ import com.zenkit.browser.domain.CookieSnapshot
 import com.zenkit.browser.domain.DownloadFinished
 import com.zenkit.browser.domain.DownloadUrls
 import com.zenkit.browser.domain.HistoryOps
+import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ShortcutOps
@@ -205,6 +206,9 @@ class BrowserViewModel(
         webController.destroyTab(tab.id)
         failedTabs.remove(tab.id)
         if (_uiState.value.jsDialog?.tabId == tab.id) _uiState.update { it.copy(jsDialog = null) }
+        if (_uiState.value.permissionRequest?.tabId == tab.id) {
+            _uiState.update { it.copy(permissionRequest = null) }
+        }
         updateTab(tab.id) { BrowserTab(id = it.id) }
         maybeLoadHomepage(tab.id)
         persistTabs()
@@ -332,6 +336,33 @@ class BrowserViewModel(
         webController.resolveJsDialog(dialog.tabId, dialog.id, confirm, input)
     }
 
+    override fun onPermissionRequested(tabId: String, request: PagePermissionRequest) {
+        val state = _uiState.value
+        // 标签页已不在或已有请求等待选择时，直接拒绝新请求，避免页面一直等待
+        if (state.tabs.none { it.id == tabId } || state.permissionRequest != null) {
+            webController.resolvePermissionRequest(tabId, request.id, allow = false)
+            return
+        }
+        _uiState.update { it.copy(permissionRequest = request) }
+    }
+
+    override fun onPermissionRequestCancelled(tabId: String) {
+        if (_uiState.value.permissionRequest?.tabId == tabId) {
+            _uiState.update { it.copy(permissionRequest = null) }
+        }
+    }
+
+    /**
+     * 回答当前网页权限请求：`allow = true` 允许、`false` 拒绝；
+     * [systemDenied] 表示用户在系统权限弹窗中拒绝，此时额外提示并拒绝网页请求。
+     */
+    fun respondPermission(allow: Boolean, systemDenied: Boolean = false) {
+        val request = _uiState.value.permissionRequest ?: return
+        _uiState.update { it.copy(permissionRequest = null) }
+        webController.resolvePermissionRequest(request.tabId, request.id, allow && !systemDenied)
+        if (systemDenied) emitMessage("未获得系统权限，已拒绝网页请求")
+    }
+
     // ---------- 页内查找 ----------
 
     /** 打开页内查找栏；内置主页没有网页内容，调用无效。 */
@@ -453,6 +484,7 @@ class BrowserViewModel(
         webController.destroyTab(tabId)
         failedTabs.remove(tabId)
         if (state.jsDialog?.tabId == tabId) _uiState.update { it.copy(jsDialog = null) }
+        if (state.permissionRequest?.tabId == tabId) _uiState.update { it.copy(permissionRequest = null) }
         val remaining = state.tabs.filterNot { it.id == tabId }
         if (remaining.isEmpty()) {
             val fresh = BrowserTab(id = idGen())
@@ -550,6 +582,7 @@ class BrowserViewModel(
                 tabs = listOf(fresh),
                 currentTabId = fresh.id,
                 jsDialog = null,
+                permissionRequest = null,
                 findInPage = FindInPageState(),
             )
         }
@@ -578,6 +611,7 @@ class BrowserViewModel(
                 tabs = tabs,
                 currentTabId = current.id,
                 jsDialog = null,
+                permissionRequest = null,
                 findInPage = FindInPageState(),
             )
         }

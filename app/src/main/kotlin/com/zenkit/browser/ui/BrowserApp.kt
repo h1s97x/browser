@@ -68,6 +68,11 @@ fun BrowserApp(
 
     // 网页 <input type="file"> 统一走系统文件选择器（SAF），无需存储权限
     BindWebFileChooser(webController)
+    // 网页权限请求（摄像头 / 麦克风 / 定位等）弹窗由用户选择，再按需向系统申请运行时权限
+    BindWebPermissionPrompt(
+        request = state.permissionRequest,
+        onRespond = { allow, systemDenied -> viewModel.respondPermission(allow, systemDenied) },
+    )
 
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (state.settings.themeMode) {

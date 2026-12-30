@@ -6,6 +6,7 @@ import com.zenkit.browser.domain.BrowserSettings
 import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.HistoryEntry
+import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.Shortcut
 
 /** 浏览器主界面的完整状态。 */
@@ -22,6 +23,8 @@ data class BrowserUiState(
     val loaded: Boolean = false,
     /** 当前等待用户回答的网页 JS 弹窗（alert / confirm / prompt）。 */
     val jsDialog: JsDialogRequest? = null,
+    /** 当前等待用户选择的网页权限请求（摄像头 / 麦克风 / 定位等）。 */
+    val permissionRequest: PagePermissionRequest? = null,
     /** 页内查找栏状态。 */
     val findInPage: FindInPageState = FindInPageState(),
 ) {

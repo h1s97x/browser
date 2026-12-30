@@ -72,6 +72,17 @@
     <string name="js_confirm_title">网页确认</string>
     <string name="js_prompt_title">网页输入</string>
 
+    <!-- 网页权限请求 -->
+    <string name="permission_request_title">网页权限请求</string>
+    <string name="permission_request_message">%1$s 请求使用：%2$s</string>
+    <string name="permission_request_hint">仅本次允许，不会记住你的选择；允许后会先向系统申请对应权限。</string>
+    <string name="permission_allow">允许</string>
+    <string name="permission_deny">拒绝</string>
+    <string name="permission_type_camera">摄像头</string>
+    <string name="permission_type_microphone">麦克风</string>
+    <string name="permission_type_location">位置信息</string>
+    <string name="permission_type_other">其他权限</string>
+
     <!-- 网页错误 -->
     <string name="error_title">无法打开网页</string>
     <string name="error_retry">重试</string>

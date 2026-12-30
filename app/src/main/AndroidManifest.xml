@@ -3,6 +3,21 @@
 
     <!-- ZenKit 套件中唯一需要联网权限的应用：仅用于加载网页与下载文件 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 网页请求摄像头 / 麦克风 / 定位时由用户在应用内弹窗选择后再向系统申请；未请求时不申请 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
 
     <!-- 浏览器必须能打开 http:// 网页：Android 9+ 默认禁止明文流量，这里显式放开 -->
     <application
