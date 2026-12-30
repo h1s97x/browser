@@ -1377,6 +1377,98 @@ class BrowserViewModelTest {
         assertTrue(f.store.current.bookmarks.isEmpty())
     }
 
+    @Test
+    fun closingNonHomeTabRecordsRecentlyClosedAndRestoreReopensIt() = runTest {
+        val f = Fixture()
+        val id1 = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.web.listener!!.onReceivedTitle(id1, "站点 A")
+        f.vm.newTab()
+        val id2 = f.tabId
+        f.vm.closeTab(id2)
+        // 空白主页标签不记录
+        assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
+
+        f.vm.closeTab(id1)
+        val closed = f.vm.uiState.value.recentlyClosed.single()
+        assertEquals("https://a.com", closed.url)
+        assertEquals("站点 A", closed.title)
+        assertEquals("站点 A", closed.displayTitle)
+        assertEquals(1000L, closed.closedAt)
+        // 关闭最后一个标签后自动重建主页标签，但已关闭的网页仍可恢复
+        assertTrue(f.vm.uiState.value.currentTab!!.isHome)
+
+        assertTrue(f.vm.restoreClosedTab(closed.id))
+        val state = f.vm.uiState.value
+        assertTrue(state.recentlyClosed.isEmpty())
+        val restored = state.currentTab!!
+        assertNotEquals(closed.id, restored.id)
+        assertEquals("https://a.com", restored.url)
+        assertEquals(restored.id to "https://a.com", f.web.loadedUrls.last())
+        assertEquals(listOf("", "https://a.com"), f.store.current.tabs.map { it.url })
+    }
+
+    @Test
+    fun restoreClosedTabRespectsLimitAndKeepsEntryWhenFull() = runTest {
+        val f = Fixture()
+        val id1 = f.tabId
+        f.vm.onAddressSubmit("https://a.com")
+        f.vm.onAddressSubmit("https://b.com")
+        f.vm.closeTab(id1)
+        val entry = f.vm.uiState.value.recentlyClosed.single()
+        assertEquals("https://b.com", entry.url)
+
+        repeat(BrowserViewModel.MAX_TABS - 1) { f.vm.newTab() }
+        assertEquals(BrowserViewModel.MAX_TABS, f.vm.uiState.value.tabs.size)
+        assertFalse(f.vm.restoreClosedTab(entry.id))
+        assertEquals("最多只能打开 20 个标签页", f.vm.messages.first())
+        assertEquals(listOf(entry), f.vm.uiState.value.recentlyClosed)
+
+        assertFalse(f.vm.restoreClosedTab("missing"))
+        // 关闭一个标签腾出名额后可恢复
+        f.vm.closeTab(f.vm.uiState.value.tabs.last().id)
+        assertTrue(f.vm.restoreClosedTab(entry.id))
+        assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
+        assertEquals("https://b.com", f.vm.uiState.value.currentTab!!.url)
+    }
+
+    @Test
+    fun recentlyClosedIsCappedNewestFirst() = runTest {
+        val f = Fixture()
+        repeat(BrowserViewModel.MAX_RECENTLY_CLOSED + 2) { index ->
+            f.vm.openInNewTab("https://site$index.example")
+            f.vm.closeTab(f.vm.uiState.value.currentTabId)
+        }
+        val recent = f.vm.uiState.value.recentlyClosed
+        assertEquals(BrowserViewModel.MAX_RECENTLY_CLOSED, recent.size)
+        assertEquals("https://site11.example", recent.first().url)
+        assertEquals("https://site2.example", recent.last().url)
+        assertEquals(recent.size, recent.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun incognitoDoesNotRecordOrKeepRecentlyClosed() = runTest {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://normal.example")
+        f.vm.toggleIncognito()
+        assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
+        f.vm.toggleIncognito()
+
+        // 普通会话关闭网页标签会记录；进入无痕后被清空
+        f.vm.closeTab(f.tabId)
+        assertEquals(1, f.vm.uiState.value.recentlyClosed.size)
+        f.vm.toggleIncognito()
+        assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
+
+        // 无痕期间关闭标签不记录，退出无痕后也不保留
+        val secretTab = f.tabId
+        f.vm.onAddressSubmit("https://secret.example")
+        f.vm.closeTab(secretTab)
+        assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
+        f.vm.toggleIncognito()
+        assertTrue(f.vm.uiState.value.recentlyClosed.isEmpty())
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }

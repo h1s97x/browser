@@ -536,6 +536,7 @@ class BrowserViewModel(
         val state = _uiState.value
         val index = state.tabs.indexOfFirst { it.id == tabId }
         if (index < 0) return
+        val closedTab = state.tabs[index]
         dismissFind()
         tabsTouched = true
         pendingTabLoads.remove(tabId)
@@ -543,10 +544,11 @@ class BrowserViewModel(
         failedTabs.remove(tabId)
         if (state.jsDialog?.tabId == tabId) _uiState.update { it.copy(jsDialog = null) }
         if (state.permissionRequest?.tabId == tabId) _uiState.update { it.copy(permissionRequest = null) }
+        val recent = recordClosedTab(state, closedTab)
         val remaining = state.tabs.filterNot { it.id == tabId }
         if (remaining.isEmpty()) {
             val fresh = BrowserTab(id = idGen())
-            _uiState.update { it.copy(tabs = listOf(fresh), currentTabId = fresh.id) }
+            _uiState.update { it.copy(tabs = listOf(fresh), currentTabId = fresh.id, recentlyClosed = recent) }
             maybeLoadHomepage(fresh.id)
             persistTabs()
             return
@@ -556,13 +558,44 @@ class BrowserViewModel(
         } else {
             state.currentTabId
         }
-        _uiState.update { it.copy(tabs = remaining, currentTabId = newCurrentId) }
+        _uiState.update { it.copy(tabs = remaining, currentTabId = newCurrentId, recentlyClosed = recent) }
         // 关闭当前标签后切到的新标签若是快照恢复、尚未加载的标签，立即加载，避免空白页
         if (pendingTabLoads.remove(newCurrentId)) {
             val next = remaining.firstOrNull { it.id == newCurrentId }
             if (next != null && !next.isHome) loadInTab(newCurrentId, next.url)
         }
         persistTabs()
+    }
+
+    /** 普通会话关闭有地址的网页标签时记入最近关闭列表（最新在前）；无痕模式不记录，最多保留 [MAX_RECENTLY_CLOSED] 条。 */
+    private fun recordClosedTab(state: BrowserUiState, tab: BrowserTab): List<RecentlyClosedTab> {
+        if (state.incognito || tab.isHome || tab.url.isBlank()) return state.recentlyClosed
+        val entry = RecentlyClosedTab(id = idGen(), url = tab.url, title = tab.title, closedAt = clock())
+        return (listOf(entry) + state.recentlyClosed).take(MAX_RECENTLY_CLOSED)
+    }
+
+    /** 从最近关闭列表恢复标签页并切换过去；达到标签上限时提示并保留条目。 */
+    fun restoreClosedTab(id: String): Boolean {
+        val state = _uiState.value
+        val entry = state.recentlyClosed.firstOrNull { it.id == id } ?: return false
+        if (state.incognito) return false
+        if (state.tabs.size >= MAX_TABS) {
+            emitMessage("最多只能打开 $MAX_TABS 个标签页")
+            return false
+        }
+        val tab = BrowserTab(id = idGen())
+        dismissFind()
+        tabsTouched = true
+        _uiState.update {
+            it.copy(
+                tabs = it.tabs + tab,
+                currentTabId = tab.id,
+                recentlyClosed = it.recentlyClosed.filterNot { item -> item.id == id },
+            )
+        }
+        loadInTab(tab.id, entry.url)
+        persistTabs()
+        return true
     }
 
     // ---------- 书签 ----------
@@ -699,6 +732,7 @@ class BrowserViewModel(
                 jsDialog = null,
                 permissionRequest = null,
                 findInPage = FindInPageState(),
+                recentlyClosed = emptyList(),
             )
         }
         tabsTouched = true
@@ -728,6 +762,7 @@ class BrowserViewModel(
                 jsDialog = null,
                 permissionRequest = null,
                 findInPage = FindInPageState(),
+                recentlyClosed = emptyList(),
             )
         }
         if (!current.isHome) {
@@ -929,6 +964,9 @@ class BrowserViewModel(
 
     companion object {
         const val MAX_TABS = 20
+
+        /** 最近关闭列表最多保留的条数（仅内存）。 */
+        const val MAX_RECENTLY_CLOSED = 10
 
         /** 进入无痕会话时最多快照的站点数量，避免历史过多时启动耗时。 */
         private const val MAX_COOKIE_SNAPSHOT_SITES = 100

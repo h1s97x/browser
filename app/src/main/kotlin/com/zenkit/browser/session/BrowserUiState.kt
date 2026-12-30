@@ -27,6 +27,8 @@ data class BrowserUiState(
     val permissionRequest: PagePermissionRequest? = null,
     /** 页内查找栏状态。 */
     val findInPage: FindInPageState = FindInPageState(),
+    /** 最近关闭的标签页：供撤销 / 从关闭列表恢复，仅内存保存，进入或退出无痕时清空。 */
+    val recentlyClosed: List<RecentlyClosedTab> = emptyList(),
 ) {
     val currentTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()
