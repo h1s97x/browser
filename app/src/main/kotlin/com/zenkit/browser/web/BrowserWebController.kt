@@ -89,4 +89,16 @@ interface BrowserWebController {
 
     /** 清除网页缓存、Cookie 与网站本地存储（不影响书签、历史与应用设置）。 */
     fun clearBrowsingData() = Unit
+
+    /**
+     * 进入无痕会话：快照 [candidateUrls] 对应站点的普通 Cookie（内存 + 私有存储，便于异常退出后恢复），
+     * 随后清空全局 Cookie、缓存与网站本地存储，使无痕浏览从干净状态开始。
+     */
+    fun startIncognitoSession(candidateUrls: List<String>) = Unit
+
+    /** 退出无痕会话：清空无痕期间的 Cookie、缓存与本地存储，并写回进入前保存的普通 Cookie 快照。 */
+    fun stopIncognitoSession() = Unit
+
+    /** 应用启动时调用：若上次停留在无痕会话（进程被回收等），清理残留无痕数据并恢复普通 Cookie 快照。 */
+    fun recoverIncognitoSessionIfNeeded() = Unit
 }

@@ -18,6 +18,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.zenkit.browser.domain.CookieSnapshot
+import com.zenkit.browser.domain.CookieSnapshotEntry
 import com.zenkit.browser.session.JsDialogRequest
 import com.zenkit.browser.session.JsDialogType
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,6 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AndroidWebController(context: Context) : BrowserWebController {
 
     private val appContext = context.applicationContext
+    private val incognitoPrefs = appContext.getSharedPreferences("browser_incognito", Context.MODE_PRIVATE)
+    private var incognitoCookieSnapshot: String? = null
     private val webViews = LinkedHashMap<String, WebView>()
     private var textZoomPercent = 100
     private var jsDialogSeq = 0L
@@ -194,6 +198,79 @@ class AndroidWebController(context: Context) : BrowserWebController {
     }
 
     override fun clearBrowsingData() {
+        clearWebData()
+    }
+
+    override fun startIncognitoSession(candidateUrls: List<String>) {
+        try {
+            val cookies = CookieManager.getInstance()
+            val entries = candidateUrls.mapNotNull { url ->
+                val raw = runCatching { cookies.getCookie(url) }.getOrNull()
+                if (raw.isNullOrBlank()) null else CookieSnapshotEntry(url, raw)
+            }
+            val encoded = CookieSnapshot.encode(entries)
+            incognitoCookieSnapshot = encoded
+            incognitoPrefs.edit()
+                .putBoolean(KEY_INCOGNITO_ACTIVE, true)
+                .putString(KEY_INCOGNITO_SNAPSHOT, encoded)
+                .apply()
+        } catch (_: Throwable) {
+            // 快照失败也要继续清空，保证无痕会话不与普通会话混用数据
+        }
+        clearWebData()
+    }
+
+    override fun stopIncognitoSession() {
+        val snapshot = incognitoCookieSnapshot ?: incognitoPrefs.getString(KEY_INCOGNITO_SNAPSHOT, null)
+        incognitoCookieSnapshot = null
+        incognitoPrefs.edit()
+            .remove(KEY_INCOGNITO_ACTIVE)
+            .remove(KEY_INCOGNITO_SNAPSHOT)
+            .apply()
+        clearWebDataThen { restoreCookies(CookieSnapshot.decode(snapshot)) }
+    }
+
+    override fun recoverIncognitoSessionIfNeeded() {
+        if (!incognitoPrefs.getBoolean(KEY_INCOGNITO_ACTIVE, false)) return
+        val snapshot = incognitoPrefs.getString(KEY_INCOGNITO_SNAPSHOT, null)
+        incognitoCookieSnapshot = null
+        incognitoPrefs.edit()
+            .remove(KEY_INCOGNITO_ACTIVE)
+            .remove(KEY_INCOGNITO_SNAPSHOT)
+            .apply()
+        clearWebDataThen { restoreCookies(CookieSnapshot.decode(snapshot)) }
+    }
+
+    /** 写回普通会话的 Cookie 快照：逐条按 `name=value` 写回（Path / Expires 等属性无法还原，尽力而为）。 */
+    private fun restoreCookies(entries: List<CookieSnapshotEntry>) {
+        if (entries.isEmpty()) return
+        try {
+            val cookies = CookieManager.getInstance()
+            entries.forEach { entry ->
+                CookieSnapshot.splitCookiePairs(entry.cookie).forEach { pair ->
+                    runCatching { cookies.setCookie(entry.url, pair) }
+                }
+            }
+            runCatching { cookies.flush() }
+        } catch (_: Throwable) {
+            // 恢复失败不崩溃，普通站点最多需要重新登录
+        }
+    }
+
+    /** 清空缓存、Cookie 与网站本地存储；全部清理完成（Cookie 为异步操作）后调用 [onDone]。 */
+    private fun clearWebDataThen(onDone: () -> Unit) {
+        val once = AtomicBoolean(false)
+        val finish = {
+            if (once.compareAndSet(false, true)) onDone()
+        }
+        try {
+            clearWebData(cookiesDone = finish)
+        } catch (_: Throwable) {
+            finish()
+        }
+    }
+
+    private fun clearWebData(cookiesDone: (() -> Unit)? = null) {
         try {
             webViews.values.forEach { view ->
                 runCatching {
@@ -214,11 +291,25 @@ class AndroidWebController(context: Context) : BrowserWebController {
                 }
             }
             val cookies = CookieManager.getInstance()
-            cookies.removeAllCookies(null)
-            cookies.flush()
+            if (cookiesDone == null) {
+                cookies.removeAllCookies(null)
+                cookies.flush()
+            } else {
+                val once = AtomicBoolean(false)
+                val finish = {
+                    if (once.compareAndSet(false, true)) cookiesDone()
+                }
+                try {
+                    cookies.removeAllCookies { finish() }
+                    cookies.flush()
+                } catch (_: Throwable) {
+                    finish()
+                }
+            }
             WebStorage.getInstance().deleteAllData()
         } catch (_: Throwable) {
             // 清理失败不崩溃，保持当前页面可用
+            cookiesDone?.invoke()
         }
     }
 
@@ -451,5 +542,10 @@ class AndroidWebController(context: Context) : BrowserWebController {
             WebViewClient.ERROR_UNKNOWN -> fallback ?: "未知错误"
             else -> fallback ?: "加载失败"
         }
+    }
+
+    private companion object {
+        const val KEY_INCOGNITO_ACTIVE = "incognito_active"
+        const val KEY_INCOGNITO_SNAPSHOT = "normal_cookie_snapshot"
     }
 }
