@@ -4,7 +4,9 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import com.zenkit.browser.domain.BlockCategory
+import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.PagePermissionRequest
+import com.zenkit.browser.domain.SslWarning
 import com.zenkit.browser.session.JsDialogRequest
 
 /** WebView 事件回调（均在主线程触发）。 */
@@ -68,6 +70,20 @@ interface BrowserWebListener {
      * 提取失败或页面不可用时为 null / "null"，由上层解码并决定回退。
      */
     fun onReaderExtracted(tabId: String, payload: String?) {}
+
+    /**
+     * 主帧遇到 SSL 证书错误；由上层展示明确警告后调用 [BrowserWebController.resolveSslWarning]。
+     * 未回传选择前加载保持挂起，绝不自动继续。
+     */
+    fun onSslWarningRequested(tabId: String, warning: SslWarning) {}
+
+    /**
+     * 开启外链确认后，跨站主帧跳转被暂存；由上层确认后调用 [BrowserWebController.resolveExternalLink]。
+     */
+    fun onExternalLinkRequested(tabId: String, request: ExternalLinkRequest) {}
+
+    /** HTTPS 页面中的 http 明文子资源被拦截（主线程回调），用于混合内容提示。 */
+    fun onMixedContentBlocked(tabId: String, requestUrl: String, host: String) {}
 }
 
 /** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
@@ -163,4 +179,13 @@ interface BrowserWebController {
      * 结果通过 [BrowserWebListener.onReaderExtracted] 回调，不改动页面本身。
      */
     fun requestReaderExtraction(tabId: String): Boolean = false
+
+    /** 设置跨站外链跳转是否需要用户确认（默认关闭，直接跳转）。 */
+    fun setExternalLinkConfirmation(enabled: Boolean) = Unit
+
+    /** 回传证书错误警告的用户选择：`proceed = true` 继续加载（风险自担），`false` 取消并报错。 */
+    fun resolveSslWarning(tabId: String, requestId: String, proceed: Boolean) = Unit
+
+    /** 回传外链跳转的用户选择：`proceed = true` 继续跳转，`false` 停留在当前页。 */
+    fun resolveExternalLink(tabId: String, requestId: String, proceed: Boolean) = Unit
 }

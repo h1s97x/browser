@@ -21,16 +21,21 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.zenkit.browser.domain.CookieSnapshot
 import com.zenkit.browser.domain.CookieSnapshotEntry
+import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.InlineDownloads
+import com.zenkit.browser.domain.NavigationGuard
 import com.zenkit.browser.domain.PagePermissionDecision
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.PagePermissionType
 import com.zenkit.browser.domain.PagePermissions
+import com.zenkit.browser.domain.SslProblem
+import com.zenkit.browser.domain.SslWarning
 import com.zenkit.browser.domain.TrackingBlocker
 import com.zenkit.browser.domain.WebUrls
 import com.zenkit.browser.session.JsDialogRequest
@@ -64,6 +69,10 @@ class AndroidWebController(context: Context) : BrowserWebController {
     private val pendingPermissions = mutableMapOf<String, PendingPermission>()
     private var blobRequestSeq = 0L
     private val pendingBlobRequests = mutableMapOf<String, PendingBlobRequest>()
+    private var sslSeq = 0L
+    private val pendingSslWarnings = mutableMapOf<String, PendingSslWarning>()
+    private var externalLinkSeq = 0L
+    private val pendingExternalLinks = mutableMapOf<String, PendingExternalLink>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -72,10 +81,21 @@ class AndroidWebController(context: Context) : BrowserWebController {
     @Volatile
     private var blockingAllowedSites: Set<String> = emptySet()
 
+    @Volatile
+    private var externalLinkConfirmation = false
+
     /** 各标签页当前主帧地址：shouldInterceptRequest 在后台线程调用，不能读 WebView.url，用此映射代替。 */
     private val currentMainUrls = ConcurrentHashMap<String, String>()
 
     private data class PendingJsDialog(val tabId: String, val result: JsResult)
+    private data class PendingSslWarning(
+        val tabId: String,
+        val url: String,
+        val description: String,
+        val handler: SslErrorHandler,
+    )
+
+    private data class PendingExternalLink(val tabId: String, val url: String)
     private data class PendingFileRequest(val id: Long, val callback: ValueCallback<Array<Uri>>)
     private data class PendingPermission(
         val tabId: String,
@@ -102,6 +122,10 @@ class AndroidWebController(context: Context) : BrowserWebController {
     override fun setBlockingPolicy(enabled: Boolean, allowedSites: Set<String>) {
         blockingEnabled = enabled
         blockingAllowedSites = allowedSites
+    }
+
+    override fun setExternalLinkConfirmation(enabled: Boolean) {
+        externalLinkConfirmation = enabled
     }
 
     override fun loadUrl(tabId: String, url: String): Boolean {
@@ -147,6 +171,8 @@ class AndroidWebController(context: Context) : BrowserWebController {
         cancelJsDialogs(tabId)
         cancelPermissionsForTab(tabId)
         cancelBlobRequestsForTab(tabId)
+        cancelSslWarningsForTab(tabId)
+        cancelExternalLinksForTab(tabId)
         currentMainUrls.remove(tabId)
         val webView = webViews.remove(tabId) ?: return
         (webView.parent as? ViewGroup)?.removeView(webView)
@@ -166,6 +192,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
         cancelPendingFileRequest()
         cancelAllPermissions()
         cancelAllBlobRequests()
+        cancelAllSslWarnings()
         webViews.keys.toList().forEach { destroyTab(it) }
     }
 
@@ -396,6 +423,43 @@ class AndroidWebController(context: Context) : BrowserWebController {
         if (pending.tabId != tabId) return
         pendingPermissions.remove(requestId)
         runCatching { if (allow) pending.allow() else pending.deny() }
+    }
+
+    override fun resolveSslWarning(tabId: String, requestId: String, proceed: Boolean) {
+        val pending = pendingSslWarnings[requestId] ?: return
+        if (pending.tabId != tabId) return
+        pendingSslWarnings.remove(requestId)
+        if (proceed) {
+            runCatching { pending.handler.proceed() }
+        } else {
+            runCatching { pending.handler.cancel() }
+            listener?.onMainFrameError(tabId, pending.url, "SSL 证书错误：${pending.description}，已停止加载")
+        }
+    }
+
+    override fun resolveExternalLink(tabId: String, requestId: String, proceed: Boolean) {
+        val pending = pendingExternalLinks[requestId] ?: return
+        if (pending.tabId != tabId) return
+        pendingExternalLinks.remove(requestId)
+        // 程序化 loadUrl 不会再触发 shouldOverrideUrlLoading，确认后直接加载即可
+        if (proceed) loadUrl(tabId, pending.url)
+    }
+
+    private fun cancelSslWarningsForTab(tabId: String) {
+        val ids = pendingSslWarnings.filterValues { it.tabId == tabId }.keys.toList()
+        ids.forEach { id ->
+            pendingSslWarnings.remove(id)?.let { pending -> runCatching { pending.handler.cancel() } }
+        }
+    }
+
+    private fun cancelAllSslWarnings() {
+        pendingSslWarnings.values.forEach { pending -> runCatching { pending.handler.cancel() } }
+        pendingSslWarnings.clear()
+    }
+
+    private fun cancelExternalLinksForTab(tabId: String) {
+        val ids = pendingExternalLinks.filterValues { it.tabId == tabId }.keys.toList()
+        ids.forEach { id -> pendingExternalLinks.remove(id) }
     }
 
     private fun enqueuePermission(
@@ -665,6 +729,8 @@ class AndroidWebController(context: Context) : BrowserWebController {
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
             setGeolocationEnabled(true)
+            // 安全基线：HTTPS 页面一律禁止加载 http 明文子资源（混合内容）
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             textZoom = textZoomPercent
         }
         webView.webViewClient = object : WebViewClient() {
@@ -687,24 +753,22 @@ class AndroidWebController(context: Context) : BrowserWebController {
                 listener?.onPageFinished(tabId, url, view.canGoBack(), view.canGoForward())
             }
 
-            /** 子资源拦截：命中广告 / 统计 / 跟踪 / 社交黑名单的第三方请求返回空响应并计数。 */
+            /** 子资源拦截：HTTPS 页面的 http 明文请求直接拦截；命中广告 / 跟踪黑名单的第三方请求返回空响应并计数。 */
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (request.isForMainFrame) return null
                 val url = request.url?.toString().orEmpty()
                 val pageUrl = currentMainUrls[tabId]
+                if (pageUrl != null && pageUrl.startsWith("https://") && url.startsWith("http://")) {
+                    val host = WebUrls.hostOf(url).orEmpty()
+                    mainHandler.post { listener?.onMixedContentBlocked(tabId, url, host) }
+                    return emptyResourceResponse()
+                }
                 val category = TrackingBlocker.shouldBlock(url, pageUrl, blockingEnabled, blockingAllowedSites)
                     ?: return null
                 val host = WebUrls.hostOf(url).orEmpty()
                 val pageHost = WebUrls.hostOf(pageUrl).orEmpty()
                 mainHandler.post { listener?.onTrackerBlocked(tabId, url, host, pageHost, category) }
-                return WebResourceResponse(
-                    "text/plain",
-                    "utf-8",
-                    204,
-                    "No Content",
-                    emptyMap(),
-                    ByteArrayInputStream(ByteArray(0)),
-                )
+                return emptyResourceResponse()
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -712,9 +776,27 @@ class AndroidWebController(context: Context) : BrowserWebController {
                 listener?.onMainFrameError(tabId, request.url?.toString().orEmpty(), mapError(error))
             }
 
+            /** 证书错误交给上层展示明确警告；无监听者时直接取消，绝不自动继续。 */
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-                handler.cancel()
-                listener?.onMainFrameError(tabId, error.url ?: view.url.orEmpty(), "SSL 证书错误")
+                val currentListener = listener
+                if (currentListener == null) {
+                    handler.cancel()
+                    return
+                }
+                val url = error.url ?: view.url.orEmpty()
+                val problem = SslProblem.fromCode(error.primaryError)
+                val requestId = "ssl-${++sslSeq}"
+                pendingSslWarnings[requestId] = PendingSslWarning(tabId, url, problem.description, handler)
+                currentListener.onSslWarningRequested(
+                    tabId,
+                    SslWarning(
+                        id = requestId,
+                        tabId = tabId,
+                        url = url,
+                        host = WebUrls.hostOf(url).orEmpty(),
+                        problem = problem,
+                    ),
+                )
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -901,10 +983,40 @@ class AndroidWebController(context: Context) : BrowserWebController {
 
     /** 返回 true 表示拦截该导航。 */
     private fun handleNavigation(tabId: String, url: String): Boolean {
-        if (isAllowedNavigation(url)) return false
-        listener?.onBlockedScheme(tabId, url)
-        return true
+        if (!isAllowedNavigation(url)) {
+            listener?.onBlockedScheme(tabId, url)
+            return true
+        }
+        val currentListener = listener
+        if (externalLinkConfirmation && currentListener != null &&
+            NavigationGuard.isExternalLink(currentMainUrls[tabId], url)
+        ) {
+            val requestId = "ext-${++externalLinkSeq}"
+            pendingExternalLinks[requestId] = PendingExternalLink(tabId, url)
+            currentListener.onExternalLinkRequested(
+                tabId,
+                ExternalLinkRequest(
+                    id = requestId,
+                    tabId = tabId,
+                    url = url,
+                    fromHost = WebUrls.hostOf(currentMainUrls[tabId]).orEmpty(),
+                    toHost = WebUrls.hostOf(url).orEmpty(),
+                ),
+            )
+            return true
+        }
+        return false
     }
+
+    /** 拦截请求时返回的空响应（204 无内容）。 */
+    private fun emptyResourceResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        204,
+        "No Content",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0)),
+    )
 
     private fun isAllowedNavigation(url: String): Boolean {
         val lower = url.trim().lowercase()
