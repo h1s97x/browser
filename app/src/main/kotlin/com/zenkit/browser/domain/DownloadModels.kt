@@ -44,10 +44,20 @@ data class DownloadFinished(
     val successful: Boolean,
 )
 
-/** 判断链接能否交给系统 DownloadManager 下载。 */
+/** 下载链接类型：http(s) 交给系统下载管理器，data: / blob: 由应用内读回内容后本地保存。 */
+enum class DownloadUrlKind { HTTP, DATA, BLOB, UNSUPPORTED }
+
+/** 判断链接类型及能否交给系统 DownloadManager 下载。 */
 object DownloadUrls {
-    fun isSupported(url: String?): Boolean {
-        val lower = url?.trim()?.lowercase() ?: return false
-        return lower.startsWith("http://") || lower.startsWith("https://")
+    fun kind(url: String?): DownloadUrlKind {
+        val lower = url?.trim()?.lowercase() ?: return DownloadUrlKind.UNSUPPORTED
+        return when {
+            lower.startsWith("http://") || lower.startsWith("https://") -> DownloadUrlKind.HTTP
+            lower.startsWith("data:") -> DownloadUrlKind.DATA
+            lower.startsWith("blob:") -> DownloadUrlKind.BLOB
+            else -> DownloadUrlKind.UNSUPPORTED
+        }
     }
+
+    fun isSupported(url: String?): Boolean = kind(url) == DownloadUrlKind.HTTP
 }
