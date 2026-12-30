@@ -123,6 +123,29 @@
     <string name="download_status_failed">下载失败</string>
     <string name="download_status_unknown">未知状态</string>
 
+    <!-- 隐私拦截 -->
+    <string name="menu_privacy">隐私拦截</string>
+    <string name="privacy_title">隐私拦截</string>
+    <string name="privacy_master_title">广告与跟踪拦截</string>
+    <string name="privacy_master_desc">拦截第三方广告、统计、跟踪器与社交组件请求</string>
+    <string name="privacy_page_title">当前页面</string>
+    <string name="privacy_page_home">打开网页后可查看本页拦截情况</string>
+    <string name="privacy_page_none">本页暂无被拦截的请求</string>
+    <string name="privacy_session_title">本次会话</string>
+    <string name="privacy_total_title">累计拦截</string>
+    <string name="privacy_clear_total">清零</string>
+    <string name="privacy_clear_total_confirm_title">清零累计拦截统计？</string>
+    <string name="privacy_clear_total_confirm_text">仅清零累计总数，不影响本次会话计数与站点放行设置。</string>
+    <string name="privacy_sites_title">按站点</string>
+    <string name="privacy_sites_empty">还没有拦截记录，浏览网页后这里会按站点汇总</string>
+    <string name="privacy_site_switch_desc">切换对该站点的拦截</string>
+    <string name="privacy_category_advertising">广告</string>
+    <string name="privacy_category_analytics">统计</string>
+    <string name="privacy_category_tracking">跟踪器</string>
+    <string name="privacy_category_social">社交组件</string>
+    <string name="settings_blocking_title">广告与跟踪拦截</string>
+    <string name="settings_blocking_desc">拦截第三方广告、统计与跟踪请求，可在隐私面板按站点放行</string>
+
     <!-- 设置 -->
     <string name="settings_title">设置</string>
     <string name="settings_section_browsing">浏览</string>

@@ -76,6 +76,7 @@ fun SettingsScreen(
     onSetFontSize: (BrowserFontSize) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetIncognito: (Boolean) -> Unit,
+    onSetBlockingEnabled: (Boolean) -> Unit,
     onClearBrowsingData: () -> Unit,
 ) {
     val palette = BrowserDesign.palette
@@ -173,6 +174,27 @@ fun SettingsScreen(
                                 onCheckedChange = { enabled ->
                                     haptic(if (enabled) BrowserHaptic.CONFIRM else BrowserHaptic.TICK)
                                     onSetIncognito(enabled)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            )
+                        }
+                        CardDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                SettingTitle(
+                                    title = stringResource(R.string.settings_blocking_title),
+                                    description = stringResource(R.string.settings_blocking_desc),
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Switch(
+                                checked = settings.blockingEnabled,
+                                onCheckedChange = { enabled ->
+                                    haptic(if (enabled) BrowserHaptic.CONFIRM else BrowserHaptic.TICK)
+                                    onSetBlockingEnabled(enabled)
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,

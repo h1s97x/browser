@@ -109,6 +109,7 @@ import com.zenkit.browser.ui.components.RefreshGlyph
 import com.zenkit.browser.ui.components.Reveal
 import com.zenkit.browser.ui.components.SearchGlyph
 import com.zenkit.browser.ui.components.SettingsGlyph
+import com.zenkit.browser.ui.components.ShieldGlyph
 import com.zenkit.browser.ui.components.StarGlyph
 import com.zenkit.browser.ui.components.StopGlyph
 import com.zenkit.browser.ui.components.TabsGlyph
@@ -138,6 +139,7 @@ fun MainBrowserScreen(
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val palette = BrowserDesign.palette
@@ -234,6 +236,16 @@ fun MainBrowserScreen(
                             onClick = {
                                 menuOpen = false
                                 onOpenDownloads()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_privacy)) },
+                            leadingIcon = {
+                                ShieldGlyph(Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onOpenPrivacy()
                             },
                         )
                         DropdownMenuItem(

@@ -1,6 +1,7 @@
 package com.zenkit.browser.ui
 
 import com.zenkit.browser.R
+import com.zenkit.browser.domain.BlockCategory
 import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.SearchEngine
@@ -34,6 +35,13 @@ fun DownloadStatus.labelRes(): Int = when (this) {
     DownloadStatus.SUCCESSFUL -> R.string.download_status_successful
     DownloadStatus.FAILED -> R.string.download_status_failed
     DownloadStatus.UNKNOWN -> R.string.download_status_unknown
+}
+
+fun BlockCategory.labelRes(): Int = when (this) {
+    BlockCategory.ADVERTISING -> R.string.privacy_category_advertising
+    BlockCategory.ANALYTICS -> R.string.privacy_category_analytics
+    BlockCategory.TRACKING -> R.string.privacy_category_tracking
+    BlockCategory.SOCIAL -> R.string.privacy_category_social
 }
 
 /** 下载大小展示：1.2 MB / 512 KB 等。 */

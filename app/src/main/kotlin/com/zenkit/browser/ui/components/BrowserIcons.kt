@@ -358,3 +358,27 @@ fun GlobeGlyph(modifier: Modifier = Modifier, tint: Color = LocalContentColor.cu
         drawLine(tint, Offset(4f * u, 12f * u), Offset(20f * u, 12f * u), sw, StrokeCap.Round)
     }
 }
+
+@Composable
+fun ShieldGlyph(modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24f
+        val sw = 1.9f * u
+        val shield = Path().apply {
+            moveTo(12f * u, 3.4f * u)
+            lineTo(19.4f * u, 6.2f * u)
+            lineTo(19.4f * u, 11.4f * u)
+            cubicTo(19.4f * u, 16.2f * u, 16.4f * u, 19.4f * u, 12f * u, 20.8f * u)
+            cubicTo(7.6f * u, 19.4f * u, 4.6f * u, 16.2f * u, 4.6f * u, 11.4f * u)
+            lineTo(4.6f * u, 6.2f * u)
+            close()
+        }
+        drawPath(shield, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val check = Path().apply {
+            moveTo(8.8f * u, 11.8f * u)
+            lineTo(11.2f * u, 14.2f * u)
+            lineTo(15.4f * u, 9.6f * u)
+        }
+        drawPath(check, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}

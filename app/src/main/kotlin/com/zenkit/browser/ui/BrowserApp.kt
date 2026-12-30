@@ -46,14 +46,15 @@ import com.zenkit.browser.ui.screen.BookmarksScreen
 import com.zenkit.browser.ui.screen.DownloadsScreen
 import com.zenkit.browser.ui.screen.HistoryScreen
 import com.zenkit.browser.ui.screen.MainBrowserScreen
+import com.zenkit.browser.ui.screen.PrivacyScreen
 import com.zenkit.browser.ui.screen.SettingsScreen
 import com.zenkit.browser.ui.theme.BrowserDesign
 import com.zenkit.browser.ui.theme.BrowserTheme
 import com.zenkit.browser.web.BrowserWebController
 import kotlinx.coroutines.launch
 
-/** 应用内页面路由：主浏览器界面 + 四个管理 / 设置子页。 */
-enum class BrowserRoute { MAIN, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS }
+/** 应用内页面路由：主浏览器界面 + 管理 / 设置子页。 */
+enum class BrowserRoute { MAIN, BOOKMARKS, HISTORY, DOWNLOADS, PRIVACY, SETTINGS }
 
 /**
  * 浏览器根界面：主题解析、页面切换动效、全局 Snackbar 提示与系统返回键处理。
@@ -157,6 +158,7 @@ fun BrowserApp(
                         onOpenBookmarks = { route = BrowserRoute.BOOKMARKS },
                         onOpenHistory = { route = BrowserRoute.HISTORY },
                         onOpenDownloads = { route = BrowserRoute.DOWNLOADS },
+                        onOpenPrivacy = { route = BrowserRoute.PRIVACY },
                         onOpenSettings = { route = BrowserRoute.SETTINGS },
                     )
 
@@ -196,6 +198,16 @@ fun BrowserApp(
                         onBack = { route = BrowserRoute.MAIN },
                     )
 
+                    BrowserRoute.PRIVACY -> PrivacyScreen(
+                        settings = state.settings,
+                        currentTab = state.currentTab,
+                        privacy = state.privacy,
+                        onBack = { route = BrowserRoute.MAIN },
+                        onSetBlockingEnabled = { enabled -> viewModel.setBlockingEnabled(enabled) },
+                        onToggleSite = { host -> viewModel.toggleSiteBlocking(host) },
+                        onClearTotal = { viewModel.clearPrivacyStats() },
+                    )
+
                     BrowserRoute.SETTINGS -> SettingsScreen(
                         settings = state.settings,
                         incognito = state.incognito,
@@ -206,6 +218,7 @@ fun BrowserApp(
                         onSetFontSize = { size -> viewModel.setFontSize(size) },
                         onSetThemeMode = { mode -> viewModel.setThemeMode(mode) },
                         onSetIncognito = { enabled -> viewModel.setIncognito(enabled) },
+                        onSetBlockingEnabled = { enabled -> viewModel.setBlockingEnabled(enabled) },
                         onClearBrowsingData = { viewModel.clearBrowsingData() },
                     )
                 }
