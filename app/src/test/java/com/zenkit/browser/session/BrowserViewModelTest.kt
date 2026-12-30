@@ -14,6 +14,7 @@ import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.PrivacyStorage
+import com.zenkit.browser.domain.ReaderBlockType
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
@@ -31,6 +32,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.net.URLEncoder
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -1617,6 +1619,150 @@ class BrowserViewModelTest {
         assertEquals(true to setOf("a.example"), f.web.blockingPolicies.last())
     }
 
+    // ---------- 阅读模式 ----------
+
+    private fun readerPayload(): String {
+        val title = URLEncoder.encode("测试文章", "UTF-8")
+        val body = URLEncoder.encode("这是一段足够长的正文内容，用于阅读模式提取测试。".repeat(6), "UTF-8")
+        return "\"T.$title,P.$body\""
+    }
+
+    private fun openReader(f: Fixture): String {
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.example/post")
+        f.vm.enterReaderMode()
+        f.web.listener!!.onReaderExtracted(tabId, readerPayload())
+        return tabId
+    }
+
+    @Test
+    fun enterReaderModeRequestsExtractionAndWaitsForCallback() {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://a.example/post")
+        f.vm.enterReaderMode()
+        assertEquals(listOf(f.tabId), f.web.readerRequests)
+        assertNull(f.vm.uiState.value.reader)
+    }
+
+    @Test
+    fun enterReaderModeSkipsHomeTabAndNotifiesWhenUnavailable() = runTest {
+        val f = Fixture()
+        f.vm.enterReaderMode()
+        assertTrue(f.web.readerRequests.isEmpty())
+        f.vm.onAddressSubmit("https://a.example/")
+        f.web.readerResult = false
+        f.vm.enterReaderMode()
+        assertEquals("未能提取正文，已保持原页面", f.vm.messages.first())
+    }
+
+    @Test
+    fun readerExtractedOpensOverlayWithArticleAndDefaults() {
+        val f = Fixture()
+        val tabId = openReader(f)
+        val reader = f.vm.uiState.value.reader
+        assertNotNull(reader)
+        assertEquals(tabId, reader.tabId)
+        assertEquals("测试文章", reader.article.title)
+        assertEquals("https://a.example/post", reader.article.sourceUrl)
+        assertEquals(1, reader.article.blocks.size)
+        assertEquals(ReaderBlockType.PARAGRAPH, reader.article.blocks[0].type)
+        assertEquals(1, reader.fontIndex)
+        assertEquals(ReaderBackground.LIGHT, reader.background)
+        assertEquals(ReaderLineSpacing.NORMAL, reader.lineSpacing)
+    }
+
+    @Test
+    fun readerExtractionFailureKeepsOriginalPage() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://a.example/post")
+        f.web.listener!!.onReaderExtracted(tabId, "null")
+        assertNull(f.vm.uiState.value.reader)
+        assertEquals("未能提取正文，已保持原页面", f.vm.messages.first())
+    }
+
+    @Test
+    fun readerFontAdjustClampsAndStyleSettersWork() {
+        val f = Fixture()
+        openReader(f)
+        f.vm.adjustReaderFont(1)
+        assertEquals(2, f.vm.uiState.value.reader!!.fontIndex)
+        f.vm.adjustReaderFont(10)
+        assertEquals(ReaderState.FONT_SIZES.lastIndex, f.vm.uiState.value.reader!!.fontIndex)
+        f.vm.adjustReaderFont(-100)
+        assertEquals(0, f.vm.uiState.value.reader!!.fontIndex)
+        f.vm.setReaderBackground(ReaderBackground.PAPER)
+        f.vm.setReaderLineSpacing(ReaderLineSpacing.RELAXED)
+        val reader = f.vm.uiState.value.reader!!
+        assertEquals(ReaderBackground.PAPER, reader.background)
+        assertEquals(ReaderLineSpacing.RELAXED, reader.lineSpacing)
+    }
+
+    @Test
+    fun reExtractionKeepsStylePreferences() {
+        val f = Fixture()
+        val tabId = openReader(f)
+        f.vm.adjustReaderFont(2)
+        f.vm.setReaderBackground(ReaderBackground.DARK)
+        f.web.listener!!.onReaderExtracted(tabId, readerPayload())
+        val reader = f.vm.uiState.value.reader!!
+        assertEquals(3, reader.fontIndex)
+        assertEquals(ReaderBackground.DARK, reader.background)
+    }
+
+    @Test
+    fun exitReaderModeClearsState() {
+        val f = Fixture()
+        openReader(f)
+        f.vm.exitReaderMode()
+        assertNull(f.vm.uiState.value.reader)
+    }
+
+    @Test
+    fun navigationHomeAndPageStartClearReader() {
+        val f = Fixture()
+        val tabId = openReader(f)
+        f.vm.onAddressSubmit("https://b.example/")
+        assertNull(f.vm.uiState.value.reader)
+        openReader(f)
+        f.vm.goHome()
+        assertNull(f.vm.uiState.value.reader)
+        openReader(f)
+        f.web.listener!!.onPageStarted(tabId, "https://a.example/other")
+        assertNull(f.vm.uiState.value.reader)
+    }
+
+    @Test
+    fun switchAndCloseTabClearReader() {
+        val f = Fixture()
+        val firstTab = openReader(f)
+        f.vm.newTab()
+        assertNull(f.vm.uiState.value.reader)
+        f.vm.switchTab(firstTab)
+        f.vm.enterReaderMode()
+        f.web.listener!!.onReaderExtracted(firstTab, readerPayload())
+        assertNotNull(f.vm.uiState.value.reader)
+        f.vm.closeTab(firstTab)
+        assertNull(f.vm.uiState.value.reader)
+    }
+
+    @Test
+    fun incognitoAndMainFrameErrorClearReader() {
+        val f = Fixture()
+        val tabId = openReader(f)
+        f.vm.toggleIncognito()
+        assertNull(f.vm.uiState.value.reader)
+        f.vm.toggleIncognito()
+        f.vm.onAddressSubmit("https://a.example/post")
+        val restored = f.tabId
+        f.vm.enterReaderMode()
+        f.web.listener!!.onReaderExtracted(restored, readerPayload())
+        assertNotNull(f.vm.uiState.value.reader)
+        f.web.listener!!.onMainFrameError(restored, "https://a.example/post", "net::ERR_FAILED")
+        assertNull(f.vm.uiState.value.reader)
+        assertNotEquals(tabId, restored)
+    }
+
     private suspend fun drainLastMessage(f: Fixture): String {
         var last = ""
         repeat(SHORTCUT_LIMIT_EXTRA + 1) { last = f.vm.messages.first() }
@@ -1734,6 +1880,15 @@ private class FakeWebController : BrowserWebController {
 
     override fun setBlockingPolicy(enabled: Boolean, allowedSites: Set<String>) {
         blockingPolicies += enabled to allowedSites
+    }
+
+    val readerRequests = mutableListOf<String>()
+    var readerResult = true
+
+    override fun requestReaderExtraction(tabId: String): Boolean {
+        if (!readerResult) return false
+        readerRequests += tabId
+        return true
     }
 
     override fun destroyTab(tabId: String) {

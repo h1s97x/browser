@@ -41,6 +41,8 @@ data class BrowserUiState(
     val recentlyClosed: List<RecentlyClosedTab> = emptyList(),
     /** 隐私拦截统计（会话计数仅内存，累计总数与放行站点持久化）。 */
     val privacy: PrivacyStats = PrivacyStats(),
+    /** 阅读模式：非 null 时以干净排版覆盖当前标签页内容。 */
+    val reader: ReaderState? = null,
 ) {
     val currentTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == currentTabId } ?: tabs.firstOrNull()

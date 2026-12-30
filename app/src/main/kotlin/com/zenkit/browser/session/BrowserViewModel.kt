@@ -23,6 +23,7 @@ import com.zenkit.browser.domain.HistoryOps
 import com.zenkit.browser.domain.InlineDownload
 import com.zenkit.browser.domain.InlineDownloads
 import com.zenkit.browser.domain.PagePermissionRequest
+import com.zenkit.browser.domain.ReaderArticles
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ShortcutOps
@@ -168,6 +169,7 @@ class BrowserViewModel(
         if (url.isEmpty()) return
         val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
         if (_uiState.value.currentTabId == tabId) dismissFind()
+        clearReaderFor(tabId)
         pendingTabLoads.remove(tabId)
         failedTabs.remove(tabId)
         if (!webController.loadUrl(tabId, url)) {
@@ -220,6 +222,7 @@ class BrowserViewModel(
     fun goHome() {
         val tab = _uiState.value.currentTab ?: return
         dismissFind()
+        clearReaderFor(tab.id)
         tabsTouched = true
         pendingTabLoads.remove(tab.id)
         webController.destroyTab(tab.id)
@@ -242,6 +245,7 @@ class BrowserViewModel(
 
     override fun onPageStarted(tabId: String, url: String) {
         failedTabs.remove(tabId)
+        clearReaderFor(tabId)
         val target = if (url == "about:blank") null else url
         updateTab(tabId) { tab ->
             tab.copy(
@@ -293,6 +297,7 @@ class BrowserViewModel(
 
     override fun onMainFrameError(tabId: String, url: String, description: String) {
         failedTabs.add(tabId)
+        clearReaderFor(tabId)
         val current = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
         val errorUrl = url.ifBlank { current.url }
         updateTab(tabId) { tab ->
@@ -523,6 +528,65 @@ class BrowserViewModel(
         webController.setBlockingPolicy(policy.first, policy.second)
     }
 
+    // ---------- 阅读模式 ----------
+
+    /** 请求提取当前页面正文；提取结果经 [onReaderExtracted] 回调后才进入阅读模式。 */
+    fun enterReaderMode() {
+        val tab = _uiState.value.currentTab ?: return
+        if (tab.isHome || tab.error != null) return
+        if (!webController.requestReaderExtraction(tab.id)) {
+            emitMessage(READER_FALLBACK_MESSAGE)
+        }
+    }
+
+    override fun onReaderExtracted(tabId: String, payload: String?) {
+        val state = _uiState.value
+        val tab = state.tabs.firstOrNull { it.id == tabId } ?: return
+        val article = ReaderArticles.decodeResult(payload, tab.title, tab.url)
+        if (article == null) {
+            if (state.currentTabId == tabId) emitMessage(READER_FALLBACK_MESSAGE)
+            return
+        }
+        // 同一标签页重新提取时保留已调好的排版偏好
+        val previous = state.reader?.takeIf { it.tabId == tabId }
+        _uiState.update {
+            it.copy(
+                reader = ReaderState(
+                    tabId = tabId,
+                    article = article,
+                    fontIndex = previous?.fontIndex ?: 1,
+                    background = previous?.background ?: ReaderBackground.LIGHT,
+                    lineSpacing = previous?.lineSpacing ?: ReaderLineSpacing.NORMAL,
+                ),
+            )
+        }
+    }
+
+    /** 退出阅读模式，回到原网页（页面本身从未被改动）。 */
+    fun exitReaderMode() {
+        _uiState.update { it.copy(reader = null) }
+    }
+
+    /** 调整正文字号：[delta] 为档位数（+1 放大 / -1 缩小），越界自动收敛。 */
+    fun adjustReaderFont(delta: Int) {
+        val reader = _uiState.value.reader ?: return
+        val next = (reader.fontIndex + delta).coerceIn(0, ReaderState.FONT_SIZES.lastIndex)
+        if (next == reader.fontIndex) return
+        _uiState.update { it.copy(reader = it.reader?.copy(fontIndex = next)) }
+    }
+
+    fun setReaderBackground(background: ReaderBackground) {
+        _uiState.update { it.copy(reader = it.reader?.copy(background = background)) }
+    }
+
+    fun setReaderLineSpacing(spacing: ReaderLineSpacing) {
+        _uiState.update { it.copy(reader = it.reader?.copy(lineSpacing = spacing)) }
+    }
+
+    private fun clearReaderFor(tabId: String) {
+        if (_uiState.value.reader?.tabId == tabId) _uiState.update { it.copy(reader = null) }
+    }
+
     // ---------- 页内查找 ----------
 
     /** 打开页内查找栏；内置主页没有网页内容，调用无效。 */
@@ -601,7 +665,7 @@ class BrowserViewModel(
         val tab = BrowserTab(id = idGen())
         dismissFind()
         tabsTouched = true
-        _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
+        _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id, reader = null) }
         loadInTab(tab.id, target)
         persistTabs()
         return true
@@ -616,7 +680,7 @@ class BrowserViewModel(
         val tab = BrowserTab(id = idGen())
         dismissFind()
         tabsTouched = true
-        _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id) }
+        _uiState.update { it.copy(tabs = it.tabs + tab, currentTabId = tab.id, reader = null) }
         maybeLoadHomepage(tab.id)
         persistTabs()
     }
@@ -625,6 +689,9 @@ class BrowserViewModel(
         val state = _uiState.value
         val tab = state.tabs.firstOrNull { it.id == tabId } ?: return
         dismissFind()
+        if (state.reader != null && state.reader.tabId != tabId) {
+            _uiState.update { it.copy(reader = null) }
+        }
         tabsTouched = true
         _uiState.update { it.copy(currentTabId = tabId) }
         // 从本地快照恢复但尚未加载的标签页，首次切换过来时再加载
@@ -640,6 +707,7 @@ class BrowserViewModel(
         if (index < 0) return
         val closedTab = state.tabs[index]
         dismissFind()
+        clearReaderFor(tabId)
         tabsTouched = true
         pendingTabLoads.remove(tabId)
         webController.destroyTab(tabId)
@@ -693,6 +761,7 @@ class BrowserViewModel(
                 tabs = it.tabs + tab,
                 currentTabId = tab.id,
                 recentlyClosed = it.recentlyClosed.filterNot { item -> item.id == id },
+                reader = null,
             )
         }
         loadInTab(tab.id, entry.url)
@@ -835,6 +904,7 @@ class BrowserViewModel(
                 permissionRequest = null,
                 findInPage = FindInPageState(),
                 recentlyClosed = emptyList(),
+                reader = null,
             )
         }
         tabsTouched = true
@@ -865,6 +935,7 @@ class BrowserViewModel(
                 permissionRequest = null,
                 findInPage = FindInPageState(),
                 recentlyClosed = emptyList(),
+                reader = null,
             )
         }
         if (!current.isHome) {
@@ -1075,6 +1146,9 @@ class BrowserViewModel(
 
         /** 隐私面板按站点展示的最大条数。 */
         private const val MAX_PRIVACY_SITES = 50
+
+        /** 阅读模式提取失败时的回退提示。 */
+        private const val READER_FALLBACK_MESSAGE = "未能提取正文，已保持原页面"
 
         /** 供 MainActivity 通过 viewModels 委托创建实例（与其它 ZenKit 应用一致的写法）。 */
         fun factory(
