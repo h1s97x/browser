@@ -20,6 +20,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -30,10 +31,14 @@ import com.zenkit.browser.domain.PagePermissionDecision
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.PagePermissionType
 import com.zenkit.browser.domain.PagePermissions
+import com.zenkit.browser.domain.TrackingBlocker
+import com.zenkit.browser.domain.WebUrls
 import com.zenkit.browser.session.JsDialogRequest
 import com.zenkit.browser.session.JsDialogType
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -61,6 +66,15 @@ class AndroidWebController(context: Context) : BrowserWebController {
     private val pendingBlobRequests = mutableMapOf<String, PendingBlobRequest>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @Volatile
+    private var blockingEnabled = true
+
+    @Volatile
+    private var blockingAllowedSites: Set<String> = emptySet()
+
+    /** 各标签页当前主帧地址：shouldInterceptRequest 在后台线程调用，不能读 WebView.url，用此映射代替。 */
+    private val currentMainUrls = ConcurrentHashMap<String, String>()
+
     private data class PendingJsDialog(val tabId: String, val result: JsResult)
     private data class PendingFileRequest(val id: Long, val callback: ValueCallback<Array<Uri>>)
     private data class PendingPermission(
@@ -85,8 +99,14 @@ class AndroidWebController(context: Context) : BrowserWebController {
         webViews.values.forEach { it.settings.textZoom = textZoomPercent }
     }
 
+    override fun setBlockingPolicy(enabled: Boolean, allowedSites: Set<String>) {
+        blockingEnabled = enabled
+        blockingAllowedSites = allowedSites
+    }
+
     override fun loadUrl(tabId: String, url: String): Boolean {
         val webView = obtainWebView(tabId) ?: return false
+        currentMainUrls[tabId] = url
         webView.loadUrl(url)
         return true
     }
@@ -127,6 +147,7 @@ class AndroidWebController(context: Context) : BrowserWebController {
         cancelJsDialogs(tabId)
         cancelPermissionsForTab(tabId)
         cancelBlobRequestsForTab(tabId)
+        currentMainUrls.remove(tabId)
         val webView = webViews.remove(tabId) ?: return
         (webView.parent as? ViewGroup)?.removeView(webView)
         try {
@@ -579,11 +600,33 @@ class AndroidWebController(context: Context) : BrowserWebController {
                 handleNavigation(tabId, url)
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                if (url.isNotBlank() && url != "about:blank") currentMainUrls[tabId] = url
                 listener?.onPageStarted(tabId, url)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (url.isNotBlank() && url != "about:blank") currentMainUrls[tabId] = url
                 listener?.onPageFinished(tabId, url, view.canGoBack(), view.canGoForward())
+            }
+
+            /** 子资源拦截：命中广告 / 统计 / 跟踪 / 社交黑名单的第三方请求返回空响应并计数。 */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.isForMainFrame) return null
+                val url = request.url?.toString().orEmpty()
+                val pageUrl = currentMainUrls[tabId]
+                val category = TrackingBlocker.shouldBlock(url, pageUrl, blockingEnabled, blockingAllowedSites)
+                    ?: return null
+                val host = WebUrls.hostOf(url).orEmpty()
+                val pageHost = WebUrls.hostOf(pageUrl).orEmpty()
+                mainHandler.post { listener?.onTrackerBlocked(tabId, url, host, pageHost, category) }
+                return WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    204,
+                    "No Content",
+                    emptyMap(),
+                    ByteArrayInputStream(ByteArray(0)),
+                )
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

@@ -3,6 +3,7 @@ package com.zenkit.browser.web
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import com.zenkit.browser.domain.BlockCategory
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.session.JsDialogRequest
 
@@ -52,6 +53,15 @@ interface BrowserWebListener {
 
     /** 网页 `blob:` 链接内容读取失败或超时；[message] 可直接用于提示用户。 */
     fun onBlobDownloadFailed(tabId: String, requestId: String, message: String) {}
+
+    /** 第三方广告 / 统计 / 跟踪 / 社交子资源被拦截（主线程回调），用于隐私面板计数。 */
+    fun onTrackerBlocked(
+        tabId: String,
+        requestUrl: String,
+        host: String,
+        pageHost: String,
+        category: BlockCategory,
+    ) {}
 }
 
 /** 网页 `<input type="file">` 文件选择器抽象：由界面层用系统文件选择器实现。 */
@@ -80,6 +90,9 @@ interface BrowserWebController {
 
     /** 设置所有标签页网页字号百分比。 */
     fun setTextZoom(percent: Int)
+
+    /** 设置广告 / 跟踪拦截策略：[enabled] 为总开关，[allowedSites] 为用户放行的站点主机集合。 */
+    fun setBlockingPolicy(enabled: Boolean, allowedSites: Set<String>) = Unit
 
     /** 销毁标签页的 WebView（停止加载、清空回退栈）。 */
     fun destroyTab(tabId: String)
