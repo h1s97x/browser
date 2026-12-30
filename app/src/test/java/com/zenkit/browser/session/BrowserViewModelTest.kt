@@ -17,6 +17,7 @@ import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.PrivacyStorage
 import com.zenkit.browser.domain.ReaderBlockType
+import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
@@ -1949,6 +1950,10 @@ private class FakeStore(initial: BrowserStoreState) : BrowserStore {
 
     override suspend fun updateTabs(tabs: List<SavedTab>, currentIndex: Int) {
         _state.update { it.copy(tabs = tabs, currentTabIndex = currentIndex) }
+    }
+
+    override suspend fun updateRecentlyClosed(items: List<RecentlyClosedTab>) {
+        _state.update { it.copy(recentlyClosed = items) }
     }
 
     override suspend fun updatePrivacy(transform: (PrivacyStorage) -> PrivacyStorage) {

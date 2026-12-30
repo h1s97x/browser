@@ -16,6 +16,7 @@ import com.zenkit.browser.domain.DefaultShortcuts
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.HttpsPolicy
 import com.zenkit.browser.domain.PrivacyStorage
+import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.Shortcut
@@ -80,6 +81,12 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         }
     }
 
+    override suspend fun updateRecentlyClosed(items: List<RecentlyClosedTab>) {
+        appContext.browserPreferences.edit { prefs ->
+            prefs[Keys.RECENTLY_CLOSED] = BrowserStateCodec.encodeRecentlyClosed(items)
+        }
+    }
+
     override suspend fun updatePrivacy(transform: (PrivacyStorage) -> PrivacyStorage) {
         appContext.browserPreferences.edit { prefs ->
             val next = transform(prefs.readPrivacy())
@@ -116,6 +123,7 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         history = BrowserStateCodec.decodeHistory(this[Keys.HISTORY]),
         tabs = BrowserStateCodec.decodeTabs(this[Keys.TABS]),
         currentTabIndex = this[Keys.TABS_CURRENT_INDEX] ?: 0,
+        recentlyClosed = BrowserStateCodec.decodeRecentlyClosed(this[Keys.RECENTLY_CLOSED]),
         privacy = readPrivacy(),
         loaded = true,
     )
@@ -130,6 +138,7 @@ class DataStoreBrowserStore(context: Context) : BrowserStore {
         val HISTORY = stringPreferencesKey("history")
         val TABS = stringPreferencesKey("tabs")
         val TABS_CURRENT_INDEX = intPreferencesKey("tabs_current_index")
+        val RECENTLY_CLOSED = stringPreferencesKey("recently_closed")
         val BLOCKING_ENABLED = booleanPreferencesKey("settings_blocking_enabled")
         val HTTPS_POLICY = stringPreferencesKey("settings_https_policy")
         val CONFIRM_EXTERNAL_LINKS = booleanPreferencesKey("settings_confirm_external_links")
