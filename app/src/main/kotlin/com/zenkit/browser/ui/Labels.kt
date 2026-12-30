@@ -6,6 +6,8 @@ import com.zenkit.browser.domain.BrowserFontSize
 import com.zenkit.browser.domain.DownloadStatus
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ThemeMode
+import com.zenkit.browser.session.ReaderBackground
+import com.zenkit.browser.session.ReaderLineSpacing
 
 /** 领域枚举到中文文案资源的映射，UI 与提示共用。 */
 fun ThemeMode.labelRes(): Int = when (this) {
@@ -42,6 +44,18 @@ fun BlockCategory.labelRes(): Int = when (this) {
     BlockCategory.ANALYTICS -> R.string.privacy_category_analytics
     BlockCategory.TRACKING -> R.string.privacy_category_tracking
     BlockCategory.SOCIAL -> R.string.privacy_category_social
+}
+
+fun ReaderBackground.labelRes(): Int = when (this) {
+    ReaderBackground.LIGHT -> R.string.reader_bg_light
+    ReaderBackground.PAPER -> R.string.reader_bg_paper
+    ReaderBackground.DARK -> R.string.reader_bg_dark
+}
+
+fun ReaderLineSpacing.labelRes(): Int = when (this) {
+    ReaderLineSpacing.COMPACT -> R.string.reader_spacing_compact
+    ReaderLineSpacing.NORMAL -> R.string.reader_spacing_normal
+    ReaderLineSpacing.RELAXED -> R.string.reader_spacing_relaxed
 }
 
 /** 下载大小展示：1.2 MB / 512 KB 等。 */

@@ -104,14 +104,16 @@ fun BrowserApp(
         }
     }
 
-    // 系统返回键：子页 → 主界面；网页可后退 → 后退；否则回到主页。
+    // 系统返回键：子页 → 主界面；阅读模式 → 原网页；网页可后退 → 后退；否则回到主页。
     val currentTab = state.currentTab
     BackHandler(
         enabled = route != BrowserRoute.MAIN ||
+            state.reader != null ||
             (currentTab != null && (currentTab.canGoBack || !currentTab.isHome)),
     ) {
         when {
             route != BrowserRoute.MAIN -> route = BrowserRoute.MAIN
+            state.reader != null -> viewModel.exitReaderMode()
             currentTab?.canGoBack == true -> viewModel.goBack()
             else -> viewModel.goHome()
         }

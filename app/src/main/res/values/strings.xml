@@ -146,6 +146,22 @@
     <string name="settings_blocking_title">广告与跟踪拦截</string>
     <string name="settings_blocking_desc">拦截第三方广告、统计与跟踪请求，可在隐私面板按站点放行</string>
 
+    <!-- 阅读模式 -->
+    <string name="menu_reader">阅读模式</string>
+    <string name="reader_exit">退出阅读模式</string>
+    <string name="reader_font_smaller">缩小字号</string>
+    <string name="reader_font_larger">放大字号</string>
+    <string name="reader_font_size">字号 %1$d</string>
+    <string name="reader_line_spacing">行距</string>
+    <string name="reader_background">背景</string>
+    <string name="reader_spacing_compact">紧凑</string>
+    <string name="reader_spacing_normal">标准</string>
+    <string name="reader_spacing_relaxed">宽松</string>
+    <string name="reader_bg_light">浅色</string>
+    <string name="reader_bg_paper">纸张</string>
+    <string name="reader_bg_dark">深色</string>
+    <string name="reader_source">来源：%1$s</string>
+
     <!-- 设置 -->
     <string name="settings_title">设置</string>
     <string name="settings_section_browsing">浏览</string>

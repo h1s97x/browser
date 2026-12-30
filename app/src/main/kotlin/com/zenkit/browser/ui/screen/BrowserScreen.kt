@@ -105,6 +105,7 @@ import com.zenkit.browser.ui.components.HomeGlyph
 import com.zenkit.browser.ui.components.IncognitoGlyph
 import com.zenkit.browser.ui.components.MenuGlyph
 import com.zenkit.browser.ui.components.PlusGlyph
+import com.zenkit.browser.ui.components.ReaderGlyph
 import com.zenkit.browser.ui.components.RefreshGlyph
 import com.zenkit.browser.ui.components.Reveal
 import com.zenkit.browser.ui.components.SearchGlyph
@@ -249,6 +250,18 @@ fun MainBrowserScreen(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_reader)) },
+                            leadingIcon = {
+                                ReaderGlyph(Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            },
+                            enabled = tab != null && !tab.isHome && tab.error == null,
+                            onClick = {
+                                menuOpen = false
+                                focusManager.clearFocus()
+                                viewModel.enterReaderMode()
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.menu_find_in_page)) },
                             leadingIcon = {
                                 SearchGlyph(Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
@@ -386,22 +399,34 @@ fun MainBrowserScreen(
                             onMoveShortcut = { from, to -> viewModel.moveShortcut(from, to) },
                         )
                     } else {
-                        androidx.compose.runtime.key(current.id) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { context -> FrameLayout(context) },
-                                update = { container -> webController.attachTo(current.id, container) },
+                        val reader = state.reader?.takeIf { it.tabId == current.id }
+                        if (reader != null) {
+                            ReaderOverlay(
+                                reader = reader,
+                                darkTheme = palette.isDark,
+                                onExit = { viewModel.exitReaderMode() },
+                                onAdjustFont = { viewModel.adjustReaderFont(it) },
+                                onSetBackground = { viewModel.setReaderBackground(it) },
+                                onSetLineSpacing = { viewModel.setReaderLineSpacing(it) },
                             )
-                        }
-                        // 首次加载 / 新导航尚未出内容时的骨架占位，进度超过阈值后淡出露出网页
-                        PageLoadingOverlay(visible = current.isLoading && current.progress < 30)
-                        val error = current.error
-                        if (error != null) {
-                            ErrorOverlay(
-                                error = error,
-                                onRetry = { viewModel.reload() },
-                                onGoHome = { viewModel.goHome() },
-                            )
+                        } else {
+                            androidx.compose.runtime.key(current.id) {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxSize(),
+                                    factory = { context -> FrameLayout(context) },
+                                    update = { container -> webController.attachTo(current.id, container) },
+                                )
+                            }
+                            // 首次加载 / 新导航尚未出内容时的骨架占位，进度超过阈值后淡出露出网页
+                            PageLoadingOverlay(visible = current.isLoading && current.progress < 30)
+                            val error = current.error
+                            if (error != null) {
+                                ErrorOverlay(
+                                    error = error,
+                                    onRetry = { viewModel.reload() },
+                                    onGoHome = { viewModel.goHome() },
+                                )
+                            }
                         }
                     }
                 }

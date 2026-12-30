@@ -382,3 +382,14 @@ fun ShieldGlyph(modifier: Modifier = Modifier, tint: Color = LocalContentColor.c
         drawPath(check, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
+
+@Composable
+fun ReaderGlyph(modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24f
+        val sw = 1.9f * u
+        drawLine(tint, Offset(5f * u, 6.5f * u), Offset(19f * u, 6.5f * u), sw, StrokeCap.Round)
+        drawLine(tint, Offset(5f * u, 11f * u), Offset(19f * u, 11f * u), sw, StrokeCap.Round)
+        drawLine(tint, Offset(5f * u, 15.5f * u), Offset(14f * u, 15.5f * u), sw, StrokeCap.Round)
+    }
+}
