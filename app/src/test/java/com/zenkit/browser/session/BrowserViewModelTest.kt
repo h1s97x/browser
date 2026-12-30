@@ -1769,6 +1769,34 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun readerStylePersistsAndAppliesToNextSession() = runTest {
+        val f = Fixture()
+        openReader(f)
+        f.vm.adjustReaderFont(2)
+        f.vm.setReaderBackground(ReaderBackground.PAPER)
+        f.vm.setReaderLineSpacing(ReaderLineSpacing.RELAXED)
+        val saved = f.store.current.settings
+        assertEquals(3, saved.readerFontIndex)
+        assertEquals(ReaderBackground.PAPER, saved.readerBackground)
+        assertEquals(ReaderLineSpacing.RELAXED, saved.readerLineSpacing)
+
+        // 重启后（新 ViewModel 读同一份设置）首次进入阅读模式直接沿用上次排版
+        val next = Fixture(BrowserStoreState(loaded = true, settings = saved))
+        openReader(next)
+        val reader = next.vm.uiState.value.reader!!
+        assertEquals(3, reader.fontIndex)
+        assertEquals(ReaderBackground.PAPER, reader.background)
+        assertEquals(ReaderLineSpacing.RELAXED, reader.lineSpacing)
+
+        // 异常的历史字号下标收敛到合法范围
+        val clamped = Fixture(
+            BrowserStoreState(loaded = true, settings = saved.copy(readerFontIndex = 99)),
+        )
+        openReader(clamped)
+        assertEquals(ReaderState.FONT_SIZES.lastIndex, clamped.vm.uiState.value.reader!!.fontIndex)
+    }
+
+    @Test
     fun exitReaderModeClearsState() {
         val f = Fixture()
         openReader(f)

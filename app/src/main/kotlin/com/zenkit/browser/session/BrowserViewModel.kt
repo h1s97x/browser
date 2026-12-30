@@ -784,16 +784,18 @@ class BrowserViewModel(
             if (state.currentTabId == tabId) emitMessage(READER_FALLBACK_MESSAGE)
             return
         }
-        // 同一标签页重新提取时保留已调好的排版偏好
+        // 同一标签页重新提取时保留本次调好的排版；否则沿用已保存的排版偏好
         val previous = state.reader?.takeIf { it.tabId == tabId }
+        val settings = state.settings
         _uiState.update {
             it.copy(
                 reader = ReaderState(
                     tabId = tabId,
                     article = article,
-                    fontIndex = previous?.fontIndex ?: 1,
-                    background = previous?.background ?: ReaderBackground.LIGHT,
-                    lineSpacing = previous?.lineSpacing ?: ReaderLineSpacing.NORMAL,
+                    fontIndex = previous?.fontIndex
+                        ?: settings.readerFontIndex.coerceIn(0, ReaderState.FONT_SIZES.lastIndex),
+                    background = previous?.background ?: settings.readerBackground,
+                    lineSpacing = previous?.lineSpacing ?: settings.readerLineSpacing,
                 ),
             )
         }
@@ -804,20 +806,53 @@ class BrowserViewModel(
         _uiState.update { it.copy(reader = null) }
     }
 
-    /** 调整正文字号：[delta] 为档位数（+1 放大 / -1 缩小），越界自动收敛。 */
+    /** 调整正文字号：[delta] 为档位数（+1 放大 / -1 缩小），越界自动收敛，并保存为默认排版。 */
     fun adjustReaderFont(delta: Int) {
         val reader = _uiState.value.reader ?: return
         val next = (reader.fontIndex + delta).coerceIn(0, ReaderState.FONT_SIZES.lastIndex)
         if (next == reader.fontIndex) return
         _uiState.update { it.copy(reader = it.reader?.copy(fontIndex = next)) }
+        persistReaderStyle(fontIndex = next)
     }
 
+    /** 切换阅读背景并保存为默认排版。 */
     fun setReaderBackground(background: ReaderBackground) {
+        val reader = _uiState.value.reader ?: return
+        if (reader.background == background) return
         _uiState.update { it.copy(reader = it.reader?.copy(background = background)) }
+        persistReaderStyle(background = background)
     }
 
+    /** 切换阅读行距并保存为默认排版。 */
     fun setReaderLineSpacing(spacing: ReaderLineSpacing) {
+        val reader = _uiState.value.reader ?: return
+        if (reader.lineSpacing == spacing) return
         _uiState.update { it.copy(reader = it.reader?.copy(lineSpacing = spacing)) }
+        persistReaderStyle(lineSpacing = spacing)
+    }
+
+    /** 把阅读模式排版偏好写入设置并持久化，下次进入阅读模式或重启后沿用。 */
+    private fun persistReaderStyle(
+        fontIndex: Int? = null,
+        background: ReaderBackground? = null,
+        lineSpacing: ReaderLineSpacing? = null,
+    ) {
+        val current = _uiState.value.settings
+        val next = current.copy(
+            readerFontIndex = fontIndex ?: current.readerFontIndex,
+            readerBackground = background ?: current.readerBackground,
+            readerLineSpacing = lineSpacing ?: current.readerLineSpacing,
+        )
+        _uiState.update { it.copy(settings = next) }
+        viewModelScope.launch {
+            store.updateSettings { settings ->
+                settings.copy(
+                    readerFontIndex = next.readerFontIndex,
+                    readerBackground = next.readerBackground,
+                    readerLineSpacing = next.readerLineSpacing,
+                )
+            }
+        }
     }
 
     private fun clearReaderFor(tabId: String) {
