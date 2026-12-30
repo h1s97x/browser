@@ -52,6 +52,20 @@ object BrowserStateCodec {
     fun decodeTabs(raw: String?): List<SavedTab> =
         parse(raw, 2).map { f -> SavedTab(url = f[0], title = f[1]) }
 
+    /** 最近关闭标签：每行 `id|url|title|closedAt`；地址为空或时间非法的行忽略。 */
+    fun encodeRecentlyClosed(items: List<RecentlyClosedTab>): String =
+        encode(items.map { listOf(it.id, it.url, it.title, it.closedAt.toString()) })
+
+    fun decodeRecentlyClosed(raw: String?): List<RecentlyClosedTab> =
+        parse(raw, 4).mapNotNull { f ->
+            val closedAt = f[3].toLongOrNull()
+            if (f[0].isBlank() || f[1].isBlank() || closedAt == null) {
+                null
+            } else {
+                RecentlyClosedTab(id = f[0], url = f[1], title = f[2], closedAt = closedAt)
+            }
+        }
+
     private fun encode(lines: List<List<String>>): String =
         (listOf(VERSION) + lines.map { fields -> fields.joinToString(SEPARATOR) { escape(it) } })
             .joinToString("\n")

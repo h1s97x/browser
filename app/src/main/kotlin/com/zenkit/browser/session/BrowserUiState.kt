@@ -9,6 +9,7 @@ import com.zenkit.browser.domain.DownloadItem
 import com.zenkit.browser.domain.ExternalLinkRequest
 import com.zenkit.browser.domain.HistoryEntry
 import com.zenkit.browser.domain.PagePermissionRequest
+import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.domain.Shortcut
 import com.zenkit.browser.domain.SiteBlockCount
 import com.zenkit.browser.domain.SslWarning
@@ -48,7 +49,7 @@ data class BrowserUiState(
     val permissionRequest: PagePermissionRequest? = null,
     /** 页内查找栏状态。 */
     val findInPage: FindInPageState = FindInPageState(),
-    /** 最近关闭的标签页：供撤销 / 从关闭列表恢复，仅内存保存，进入或退出无痕时清空。 */
+    /** 最近关闭的标签页：最新在前，普通会话持久化保存；无痕模式下不记录，进入或退出无痕时清空。 */
     val recentlyClosed: List<RecentlyClosedTab> = emptyList(),
     /** 隐私拦截统计（会话计数仅内存，累计总数与放行站点持久化）。 */
     val privacy: PrivacyStats = PrivacyStats(),

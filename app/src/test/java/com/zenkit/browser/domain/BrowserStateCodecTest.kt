@@ -120,6 +120,23 @@ class BrowserStateCodecTest {
     }
 
     @Test
+    fun recentlyClosedRoundTripAndMalformedSkipped() {
+        val items = listOf(
+            RecentlyClosedTab("r1", "https://a.com/?q=1|2", "标题|带竖线", 1700000000000L),
+            RecentlyClosedTab("r2", "https://b.com", "", 1700000000001L),
+        )
+        val encoded = BrowserStateCodec.encodeRecentlyClosed(items)
+        assertEquals("v1", encoded.lines().first())
+        assertEquals(items, BrowserStateCodec.decodeRecentlyClosed(encoded))
+        assertTrue(BrowserStateCodec.decodeRecentlyClosed(null).isEmpty())
+        assertTrue(BrowserStateCodec.decodeRecentlyClosed("v2\nr1|https://a.com|A|1").isEmpty())
+        assertEquals(
+            listOf(RecentlyClosedTab("r3", "https://ok.com", "OK", 200L)),
+            BrowserStateCodec.decodeRecentlyClosed("v1\nr1||空地址|100\nr2|https://b.com|B|oops\nr3|https://ok.com|OK|200"),
+        )
+    }
+
+    @Test
     fun tabsEmptyListsAndCrlfLines() {
         assertEquals("v1", BrowserStateCodec.encodeTabs(emptyList()))
         assertTrue(BrowserStateCodec.decodeTabs("v1").isEmpty())

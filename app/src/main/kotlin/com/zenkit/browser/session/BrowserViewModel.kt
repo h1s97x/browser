@@ -27,6 +27,7 @@ import com.zenkit.browser.domain.InlineDownloads
 import com.zenkit.browser.domain.NavigationGuard
 import com.zenkit.browser.domain.PagePermissionRequest
 import com.zenkit.browser.domain.ReaderArticles
+import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.domain.SavedTab
 import com.zenkit.browser.domain.SearchEngine
 import com.zenkit.browser.domain.ShortcutOps

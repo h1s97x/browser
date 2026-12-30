@@ -84,13 +84,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zenkit.browser.R
 import com.zenkit.browser.domain.AddressResolver
+import com.zenkit.browser.domain.RecentlyClosedTab
 import com.zenkit.browser.session.BrowserError
 import com.zenkit.browser.session.BrowserTab
 import com.zenkit.browser.session.BrowserUiState
 import com.zenkit.browser.session.BrowserViewModel
 import com.zenkit.browser.session.JsDialogRequest
 import com.zenkit.browser.session.JsDialogType
-import com.zenkit.browser.session.RecentlyClosedTab
 import com.zenkit.browser.ui.components.BackGlyph
 import com.zenkit.browser.ui.components.BookmarkGlyph
 import com.zenkit.browser.ui.components.BrowserHaptic
