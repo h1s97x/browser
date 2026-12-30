@@ -93,4 +93,43 @@ class BookmarkOpsTest {
         assertEquals(list, BookmarkOps.search(list, ""))
         assertFalse(BookmarkOps.contains(list, ""))
     }
+
+    @Test
+    fun updateKeepsIdCreatedAtAndPosition() {
+        val list = listOf(
+            Bookmark("1", "A", "https://a.com", 10L),
+            Bookmark("2", "B", "https://b.com", 20L),
+            Bookmark("3", "C", "https://c.com", 30L),
+        )
+        val updated = BookmarkOps.update(list, "2", " B2 ", " https://b2.com ")
+        assertEquals(listOf("1", "2", "3"), updated.map { it.id })
+        assertEquals(Bookmark("2", "B2", "https://b2.com", 20L), updated[1])
+    }
+
+    @Test
+    fun updateFallsBackToUrlWhenTitleBlank() {
+        val list = listOf(Bookmark("1", "A", "https://a.com", 10L))
+        val updated = BookmarkOps.update(list, "1", "   ", "https://a2.com")
+        assertEquals("https://a2.com", updated.single().title)
+        assertEquals("https://a2.com", updated.single().url)
+    }
+
+    @Test
+    fun updateIgnoresUnknownIdAndBlankUrl() {
+        val list = listOf(Bookmark("1", "A", "https://a.com", 10L))
+        assertEquals(list, BookmarkOps.update(list, "zzz", "X", "https://x.com"))
+        assertEquals(list, BookmarkOps.update(list, "1", "X", "   "))
+    }
+
+    @Test
+    fun updateMergesDuplicateUrlIntoEditedEntry() {
+        val list = listOf(
+            Bookmark("1", "A", "https://a.com", 10L),
+            Bookmark("2", "B", "https://b.com", 20L),
+            Bookmark("3", "C", "https://c.com", 30L),
+        )
+        val updated = BookmarkOps.update(list, "1", "A改", "https://b.com")
+        assertEquals(listOf("1", "3"), updated.map { it.id })
+        assertEquals(Bookmark("1", "A改", "https://b.com", 10L), updated[0])
+    }
 }

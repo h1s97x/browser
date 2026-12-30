@@ -1069,6 +1069,38 @@ class BrowserViewModel(
         emitMessage("已添加书签")
     }
 
+    /** 手动新增书签（标题留空时回退为网址）；网址无效返回 false，已存在同一网址时更新标题。 */
+    fun addBookmark(title: String, rawUrl: String): Boolean {
+        val url = normalizeWebUrl(rawUrl) ?: run {
+            emitMessage("网址无效，请输入完整网址（如 https://example.com）")
+            return false
+        }
+        val existing = _uiState.value.bookmarks.firstOrNull { it.url == url }
+        val now = clock()
+        viewModelScope.launch {
+            store.updateBookmarks { list -> BookmarkOps.add(list, title, url, now, idGen) }
+        }
+        emitMessage(if (existing != null) "已更新书签" else "已添加书签")
+        return true
+    }
+
+    /** 编辑已有书签的标题与网址；网址无效或书签不存在返回 false。 */
+    fun updateBookmark(id: String, title: String, rawUrl: String): Boolean {
+        val url = normalizeWebUrl(rawUrl) ?: run {
+            emitMessage("网址无效，请输入完整网址（如 https://example.com）")
+            return false
+        }
+        if (_uiState.value.bookmarks.none { it.id == id }) {
+            emitMessage("书签不存在")
+            return false
+        }
+        viewModelScope.launch {
+            store.updateBookmarks { list -> BookmarkOps.update(list, id, title, url) }
+        }
+        emitMessage("已保存修改")
+        return true
+    }
+
     fun removeBookmark(id: String) {
         viewModelScope.launch {
             store.updateBookmarks { list -> BookmarkOps.remove(list, id) }
@@ -1312,7 +1344,7 @@ class BrowserViewModel(
     // ---------- 主页快捷入口 ----------
 
     fun addShortcut(title: String, rawUrl: String): Boolean {
-        val url = normalizeShortcutUrl(rawUrl) ?: run {
+        val url = normalizeWebUrl(rawUrl) ?: run {
             emitMessage("网址无效，请输入完整网址（如 https://example.com）")
             return false
         }
@@ -1328,7 +1360,7 @@ class BrowserViewModel(
     }
 
     fun updateShortcut(id: String, title: String, rawUrl: String): Boolean {
-        val url = normalizeShortcutUrl(rawUrl) ?: run {
+        val url = normalizeWebUrl(rawUrl) ?: run {
             emitMessage("网址无效，请输入完整网址（如 https://example.com）")
             return false
         }
@@ -1363,7 +1395,7 @@ class BrowserViewModel(
         }
     }
 
-    private fun normalizeShortcutUrl(raw: String): String? =
+    private fun normalizeWebUrl(raw: String): String? =
         AddressResolver.normalizeHomepageUrl(raw)?.takeIf {
             it.startsWith("http://") || it.startsWith("https://")
         }

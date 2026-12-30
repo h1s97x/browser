@@ -171,6 +171,8 @@ fun BrowserApp(
                             route = BrowserRoute.MAIN
                             viewModel.navigateCurrentTab(url)
                         },
+                        onAdd = { title, url -> viewModel.addBookmark(title, url) },
+                        onUpdate = { id, title, url -> viewModel.updateBookmark(id, title, url) },
                         onRemove = { id -> viewModel.removeBookmark(id) },
                         onBack = { route = BrowserRoute.MAIN },
                         onExportRequest = { viewModel.exportBookmarksHtml() },

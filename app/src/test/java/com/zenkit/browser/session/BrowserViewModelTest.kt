@@ -447,6 +447,55 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun bookmarkManualAddValidatesAndPersists() = runTest {
+        val f = Fixture()
+        assertFalse(f.vm.addBookmark("Bad", "not a url"))
+        assertTrue(f.vm.messages.first().startsWith("网址无效"))
+        assertTrue(f.vm.uiState.value.bookmarks.isEmpty())
+
+        assertTrue(f.vm.addBookmark(" Example ", "example.com/a"))
+        assertEquals("已添加书签", f.vm.messages.first())
+        val bookmark = f.vm.uiState.value.bookmarks.single()
+        assertEquals("Example", bookmark.title)
+        assertEquals("http://example.com/a", bookmark.url)
+        assertEquals(1000L, bookmark.createdAt)
+
+        assertTrue(f.vm.addBookmark("Example 2", "http://example.com/a"))
+        assertEquals("已更新书签", f.vm.messages.first())
+        assertEquals(1, f.vm.uiState.value.bookmarks.size)
+        assertEquals("Example 2", f.vm.uiState.value.bookmarks.single().title)
+    }
+
+    @Test
+    fun bookmarkManualAddBlankTitleFallsBackToUrl() = runTest {
+        val f = Fixture()
+        assertTrue(f.vm.addBookmark("  ", "https://blank.example"))
+        assertEquals("https://blank.example", f.vm.uiState.value.bookmarks.single().title)
+    }
+
+    @Test
+    fun updateBookmarkEditsAndValidates() = runTest {
+        val f = Fixture()
+        f.vm.addBookmark("A", "https://a.example")
+        assertEquals("已添加书签", f.vm.messages.first())
+        val id = f.vm.uiState.value.bookmarks.single().id
+        assertFalse(f.vm.updateBookmark(id, "A2", "file:///x"))
+        assertTrue(f.vm.messages.first().startsWith("网址无效"))
+        assertEquals("https://a.example", f.vm.uiState.value.bookmarks.single().url)
+
+        assertFalse(f.vm.updateBookmark("missing", "X", "https://x.example"))
+        assertEquals("书签不存在", f.vm.messages.first())
+
+        assertTrue(f.vm.updateBookmark(id, "A2", "b.example"))
+        assertEquals("已保存修改", f.vm.messages.first())
+        val edited = f.vm.uiState.value.bookmarks.single()
+        assertEquals(id, edited.id)
+        assertEquals("A2", edited.title)
+        assertEquals("http://b.example", edited.url)
+        assertEquals(1000L, edited.createdAt)
+    }
+
+    @Test
     fun historyRemoveAndClear() = runTest {
         val f = Fixture()
         val tabId = f.tabId

@@ -97,6 +97,13 @@
     <string name="bookmarks_empty_title">还没有书签</string>
     <string name="bookmarks_empty_desc">打开网页后点底部星标即可收藏</string>
     <string name="bookmark_delete_desc">删除书签</string>
+    <string name="bookmark_edit_desc">编辑书签</string>
+    <string name="bookmark_editor_add_title">添加书签</string>
+    <string name="bookmark_editor_edit_title">编辑书签</string>
+    <string name="bookmark_editor_title_label">名称</string>
+    <string name="bookmark_editor_title_hint">例如：示例网站</string>
+    <string name="bookmark_editor_url_label">网址</string>
+    <string name="bookmark_editor_url_hint">https://example.com</string>
     <string name="bookmarks_import">导入</string>
     <string name="bookmarks_export">导出</string>
 
