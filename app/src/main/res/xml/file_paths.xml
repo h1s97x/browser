@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Android 8–9 内联下载（data: / blob:）保存到应用专属下载目录，通过 FileProvider 供系统查看器只读访问 -->
+    <external-files-path
+        name="external_downloads"
+        path="Download/" />
+    <files-path
+        name="internal_downloads"
+        path="downloads/" />
+</paths>
