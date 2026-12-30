@@ -604,6 +604,56 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun addCurrentPageToShortcutAppendsAndUpdates() = runTest {
+        val f = Fixture()
+        assertFalse(f.vm.addCurrentPageToShortcut())
+        assertEquals("当前页面无法添加到快捷入口", f.vm.messages.first())
+        assertEquals(DefaultShortcuts.items.size, f.vm.uiState.value.shortcuts.size)
+
+        val tabId = f.tabId
+        f.vm.onAddressSubmit("https://page.example/a")
+        f.web.listener!!.onReceivedTitle(tabId, "示例页面")
+        assertTrue(f.vm.addCurrentPageToShortcut())
+        assertEquals("已添加快捷入口", f.vm.messages.first())
+        val added = f.vm.uiState.value.shortcuts.last()
+        assertEquals("示例页面", added.title)
+        assertEquals("https://page.example/a", added.url)
+
+        f.web.listener!!.onReceivedTitle(tabId, "新标题")
+        assertTrue(f.vm.addCurrentPageToShortcut())
+        assertEquals("已更新快捷入口", f.vm.messages.first())
+        assertEquals(DefaultShortcuts.items.size + 1, f.vm.uiState.value.shortcuts.size)
+        assertEquals("新标题", f.vm.uiState.value.shortcuts.first { it.url == "https://page.example/a" }.title)
+    }
+
+    @Test
+    fun addCurrentPageToShortcutUsesUrlWhenTitleBlank() = runTest {
+        val f = Fixture()
+        f.vm.onAddressSubmit("https://untitled.example")
+        assertTrue(f.vm.addCurrentPageToShortcut())
+        assertEquals("已添加快捷入口", f.vm.messages.first())
+        assertEquals("https://untitled.example", f.vm.uiState.value.shortcuts.last().title)
+    }
+
+    @Test
+    fun addCurrentPageToShortcutRejectsNonHttpAndOverflow() = runTest {
+        val f = Fixture()
+        val tabId = f.tabId
+        f.web.listener!!.onPageStarted(tabId, "file:///android_asset/about.html")
+        assertFalse(f.vm.addCurrentPageToShortcut())
+        assertEquals("当前页面无法添加到快捷入口", f.vm.messages.first())
+
+        f.vm.onAddressSubmit("https://a.example")
+        repeat(SHORTCUT_LIMIT_EXTRA) { i ->
+            f.vm.addShortcut("S$i", "https://s$i.example.com")
+        }
+        assertFalse(f.vm.addCurrentPageToShortcut())
+        val lastMessage = drainLastMessage(f)
+        assertEquals("最多只能添加 24 个快捷入口", lastMessage)
+        assertEquals(24, f.vm.uiState.value.shortcuts.size)
+    }
+
+    @Test
     fun downloadRequestEnqueuesAndRefreshes() = runTest {
         val f = Fixture()
         val tabId = f.tabId

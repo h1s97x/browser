@@ -277,6 +277,18 @@ fun MainBrowserScreen(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_add_shortcut)) },
+                            leadingIcon = {
+                                HomeGlyph(Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            },
+                            enabled = tab != null && !tab.isHome && tab.error == null && tab.url.isNotBlank(),
+                            onClick = {
+                                menuOpen = false
+                                focusManager.clearFocus()
+                                viewModel.addCurrentPageToShortcut()
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.menu_find_in_page)) },
                             leadingIcon = {
                                 SearchGlyph(Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)

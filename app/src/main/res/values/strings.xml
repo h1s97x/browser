@@ -63,6 +63,7 @@
 
     <!-- 页内查找 -->
     <string name="menu_find_in_page">页内查找</string>
+    <string name="menu_add_shortcut">添加到快捷入口</string>
     <string name="find_in_page_hint">在页面中查找</string>
     <string name="find_in_page_count">%1$d/%2$d</string>
     <string name="find_in_page_no_match">无匹配</string>

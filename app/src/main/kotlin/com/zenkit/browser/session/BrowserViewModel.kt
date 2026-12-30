@@ -1343,6 +1343,30 @@ class BrowserViewModel(
 
     // ---------- 主页快捷入口 ----------
 
+    /** 把当前网页添加为主页快捷入口；主页 / 空白页 / 非 http(s) 页面或达到上限时提示并返回 false。 */
+    fun addCurrentPageToShortcut(): Boolean {
+        val tab = _uiState.value.currentTab ?: return false
+        if (tab.isHome || tab.url.isBlank()) {
+            emitMessage("当前页面无法添加到快捷入口")
+            return false
+        }
+        val url = normalizeWebUrl(tab.url) ?: run {
+            emitMessage("当前页面无法添加到快捷入口")
+            return false
+        }
+        if (!ShortcutOps.canAdd(_uiState.value.shortcuts, url)) {
+            emitMessage("最多只能添加 ${ShortcutOps.MAX_SHORTCUTS} 个快捷入口")
+            return false
+        }
+        val title = tab.title.ifBlank { url }
+        val exists = _uiState.value.shortcuts.any { it.url == url }
+        viewModelScope.launch {
+            store.updateShortcuts { list -> ShortcutOps.add(list, title, url, idGen) }
+        }
+        emitMessage(if (exists) "已更新快捷入口" else "已添加快捷入口")
+        return true
+    }
+
     fun addShortcut(title: String, rawUrl: String): Boolean {
         val url = normalizeWebUrl(rawUrl) ?: run {
             emitMessage("网址无效，请输入完整网址（如 https://example.com）")
