@@ -31,6 +31,27 @@ Android 轻量浏览器，包名 `com.zenkit.browser`，全简体中文界面。
 - 构建安装包：`./gradlew :app:assembleDebug`，产物为 `app/build/outputs/apk/debug/app-debug.apk`。
 - 运行单元测试：`./gradlew :app:testDebugUnitTest`。
 
+## CI 与覆盖率
+
+- **持续集成**：CNB 通过 `.cnb.yml` 与 `ci/android.Dockerfile`（JDK 17 + Android SDK 36）运行流水线，并挂载 `gradle:/root/.gradle:copy-on-write` 缓存：
+  - 推送 `main`：`build-and-test` 运行 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug`；同一推送还会由 `sync-to-github` 同步到 GitHub 同名仓库。
+  - Pull Request 到 `main`：`pull-request-check` 运行同样的测试、构建、ktlint 与覆盖率检查；不引用密钥、不同步 GitHub。
+- **覆盖率**：使用 Kover Gradle 插件 `0.9.11`（Apache-2.0），仅统计 `:app` debug 变体的本地 JVM 单元测试（22 个测试类 / 252 项测试），不包含 `androidTest` / 真机插桩测试；统计范围包含 Compose UI、依赖 `Context` / `WebView` 的实现与 `BuildConfig` 等。
+- **最低门槛**：`app/build.gradle.kts` 的 Kover 验证规则要求 debug 变体行覆盖率（LINE）不低于 **23%**（`minBound(23)`），低于门槛时 `koverVerifyDebug` 失败并阻断流水线。
+- **当前基线（2027-01-01）**：行 27.97%（1806 / 6457）、指令 21.67%（14835 / 68473）、分支 30.55%（1073 / 3512）、方法 30.80%（328 / 1065）、类 50.43%（118 / 234）。门槛按当前行覆盖率留出约 5.0 个百分点波动余量。
+- **本地执行**：
+
+  ```bash
+  # 单测、构建、ktlint 与覆盖率门槛一次跑完
+  ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck \
+    :app:koverXmlReportDebug :app:koverVerifyDebug
+
+  # 单独生成 HTML / XML 覆盖率报告（会自动运行 debug 单测）
+  ./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug
+  ```
+
+  本地首次构建如未发布 JitPack 依赖，可在命令后追加 `-PzenkitCommonPath=<zenkit-common 源码目录>`。覆盖率报告位于 `app/build/reports/kover/htmlDebug/index.html` 与 `app/build/reports/kover/reportDebug.xml`，详细基线见 [docs/ENGINEERING.md](docs/ENGINEERING.md)。
+
 ## 权限与隐私
 
 - 声明 `INTERNET` 权限，用于加载网页与下载文件。
