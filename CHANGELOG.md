@@ -2,7 +2,7 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.0.5] - 2027-01-01
 
 ### 新增
 
@@ -12,6 +12,7 @@
 ### 变更
 
 - README 新增「CI 与覆盖率」章节，同步更新 `docs/ENGINEERING.md` 的 CI 命令、覆盖率门槛与基线数据（22 个测试类 / 252 项单测）；不改变业务功能，不新增运行时依赖。
+- 版本号步进到 `0.0.5`（`VERSION_NAME=0.0.5`，`VERSION_CODE=5`）。
 
 ## [0.0.4] - 2026-12-31
 
